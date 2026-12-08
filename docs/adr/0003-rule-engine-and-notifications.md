@@ -59,8 +59,8 @@ read can miss one written moments earlier.
 
 Notifications go through SNS rather than SES. A topic with an email subscription needs no domain
 verification and no sandbox exit, and it costs nothing at this volume. The more important property
-is that the delivery mechanism is a subscription rather than code, so the Android app in Track B
-attaches a mobile push endpoint to the same topic without the collector changing at all. The cost
+is that the delivery mechanism is a subscription rather than code, so a mobile app can attach its
+push endpoint to the same topic without the collector changing at all. The cost
 is that SNS email is plain text with a fixed sender, which is acceptable for a personal alert and
 would not be for anything user-facing.
 

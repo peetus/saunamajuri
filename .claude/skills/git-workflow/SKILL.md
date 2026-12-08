@@ -37,8 +37,8 @@ proves nothing about any individual commit. **Verification is a separate step an
 optional.**
 
 **This loop destroys uncommitted work.** `git checkout --force` discards changes
-to tracked files, so the guard is not optional - it has already cost one
-evening's work here, on the third run of a loop that had been safe twice because
+to tracked files, so the guard is not optional - it has already cost a
+session's work here, on the third run of a loop that had been safe twice because
 the tree happened to be clean.
 
 ```bash
