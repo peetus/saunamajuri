@@ -41,33 +41,52 @@ stale() {
   return 1
 }
 
+present() {
+  [ -n "$1" ] && [ "$1" != "None" ]
+}
+
+# Every source must answer. The result is cached for a day, so a partial set
+# would leave the missing identifiers unscanned for that long.
 derive() {
-  account=$(aws_cli sts get-caller-identity --query Account --output text 2>/dev/null) || return 1
-  [ -n "$account" ] && [ "$account" != "None" ] || return 1
+  account=$(aws_cli sts get-caller-identity --query Account --output text 2>/dev/null)
+  present "$account" || { echo "pre-push: AWS did not return the account for these credentials." >&2; return 1; }
   printf '%s\n' "$account"
 
-  # Every stack output: the API URL and the resource names behind it.
-  aws_cli cloudformation describe-stacks --stack-name "$STACK" --region "$REGION" \
-    --query "Stacks[0].Outputs[*].OutputValue" --output text 2>/dev/null | tr '\t' '\n'
+  # Every stack output: the API URL and the resource names behind it. No stack
+  # here means the wrong account or a torn-down deployment, and in either case
+  # the values to keep out are unknown rather than absent.
+  outputs=$(aws_cli cloudformation describe-stacks --stack-name "$STACK" --region "$REGION" \
+    --query "Stacks[0].Outputs[*].OutputValue" --output text 2>/dev/null)
+  present "$outputs" || { echo "pre-push: no outputs for $STACK in $REGION under these credentials." >&2; return 1; }
+  printf '%s\n' "$outputs" | tr '\t' '\n'
 
   # The address alerts are delivered to, which is not in any file by design.
+  # An empty list is allowed: with no subscription there is no address to find.
   topic=$(aws_cli cloudformation describe-stacks --stack-name "$STACK" --region "$REGION" \
     --query "Stacks[0].Outputs[?OutputKey=='AlertsTopicArn'].OutputValue" --output text 2>/dev/null)
-  [ -n "$topic" ] && aws_cli sns list-subscriptions-by-topic --topic-arn "$topic" --region "$REGION" \
-    --query "Subscriptions[*].Endpoint" --output text 2>/dev/null | tr '\t' '\n'
+  present "$topic" || { echo "pre-push: $STACK has no AlertsTopicArn output." >&2; return 1; }
+  endpoints=$(aws_cli sns list-subscriptions-by-topic --topic-arn "$topic" --region "$REGION" \
+    --query "Subscriptions[*].Endpoint" --output text 2>/dev/null) ||
+    { echo "pre-push: could not list the alert topic's subscriptions." >&2; return 1; }
+  printf '%s\n' "$endpoints" | tr '\t' '\n'
 
   # The ids GitHub puts in an OIDC subject. Numbers, so no pattern finds them.
   remote=$(git config --get remote.origin.url 2>/dev/null |
     sed -E 's#^git@github\.com:#https://github.com/#; s#^https://github\.com/##; s#\.git$##')
-  if [ -n "$remote" ] && command -v gh >/dev/null 2>&1; then
-    gh api "repos/$remote" -q '.id, .owner.id' 2>/dev/null
-  fi
+  case "$remote" in
+    "" | *:* | */*/*) return 0 ;; # No remote, or not on GitHub: no ids to read from it.
+  esac
+  command -v gh >/dev/null 2>&1 ||
+    { echo "pre-push: gh is needed to read the GitHub repository ids." >&2; return 1; }
+  # On an error gh prints the error body to stdout, so the status decides.
+  ids=$(gh api "repos/$remote" -q '.id, .owner.id' 2>/dev/null) && present "$ids" || { echo "pre-push: gh could not read the ids of $remote." >&2; return 1; }
+  printf '%s\n' "$ids"
 }
 
 if stale; then
   echo "pre-push: deriving this deployment's identifiers ..." >&2
   if ! derived=$(derive); then
-    echo "pre-push: could not reach AWS to derive the identifiers to scan for." >&2
+    echo "pre-push: could not derive the identifiers to scan for." >&2
     echo "A push needs the network, so this is not a reason to skip the scan." >&2
     echo "Fix the credentials, or push deliberately with: git push --no-verify" >&2
     exit 1
