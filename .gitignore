@@ -24,19 +24,8 @@ Thumbs.db
 !.vscode/extensions.json
 
 
-# Local planning material - personal context, not part of the public project.
-# Public docs live in docs/adr/ and docs/architecture.md
-docs/plans/
-docs/specs/
-docs/agents/
-CLAUDE.md
-CLAUDE.local.md
-
 # aws lambda invoke output
 response.json
-
-# Feature tickets and specs for unbuilt work - planning material, not the project
-.scratch/
 
 # Local hook wiring and permissions. The hook script itself is tracked, but
 # whether it runs is a personal choice rather than a rule for anyone who clones

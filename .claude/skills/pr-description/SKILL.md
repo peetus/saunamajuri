@@ -45,10 +45,10 @@ Title is the commit subject: imperative, capitalized, no colon, no trailing peri
 
 ## What a public PR body must not carry
 
-- **No planning-document names and no private vocabulary.** The private block of `.gitignore` lists
-  what a reader cannot open, and it is the list to check rather than a copy of it. That includes the
-  tickets: issues here live under `.scratch/`, not on the host, so there is no issue number to close
-  and no closing keyword to use. Describe the requirement itself.
+- **No planning-document names, no private vocabulary and no local paths.** Anything untracked is
+  something a reader cannot open, so a PR body names only tracked files. Issues here are not kept on
+  the host, so there is no issue number to close and no closing keyword to use. Describe the
+  requirement itself.
 - **No real deployment identifier.** The account id, the API URL, resource names and the alert
   address. **The pre-push gate scans commits, not PR bodies**, so nothing stops one pasted in here,
   and a PR body is where command output gets pasted to show something working. Paste invented
