@@ -10,6 +10,20 @@ The _how_, for once the decision is made. Throughout, `<base>` is whatever the b
 **A pushed branch is fine to rewrite while it is work in progress.** The condition is _not the
 integration branch_ and _not yet reviewed_, not "unpushed". Force-push with `--force-with-lease`.
 
+**`main` is not such a branch.** Branch protection refuses force pushes to it, so a commit on
+`origin/main` is final, and a rewrite has to stop short of it.
+
+**Establish what is already published before rewriting anything.** A log listing says nothing about
+where the remote sits, so a count done by eye is not evidence. Rebase onto the remote-tracking ref
+rather than onto a sha, and the replay cannot reach a published commit whatever the count said:
+
+```bash
+git fetch
+git rev-list --left-right --count origin/main...HEAD   # left = behind, right = ahead
+git rebase --autosquash origin/main
+git merge-base --is-ancestor origin/main HEAD           # afterwards, must still hold
+```
+
 ## Splitting staged work into several commits
 
 The constraint here is that **`main` stays functional**: every commit must pass `npm run check` on
@@ -92,7 +106,15 @@ make a throwaway `fixup!` commit, rebase, and see whether `git log` still shows 
 2. Capture `git rev-parse HEAD^{tree}` before rebasing.
 3. `git rebase --autosquash <base>`.
 4. **Compare the tree sha after.** Identical means the rewrite preserved content exactly. This only
-   holds while the base is unchanged.
+   holds while the base is unchanged. When the base has moved, the tree changes legitimately, and
+   hashing the branch's diff does not help either, because a diff carries blob ids and hunk line
+   numbers. Compare the changed lines themselves:
+
+   ```bash
+   git diff <old-base> <old-tip> | grep -E "^[+-]" | grep -vE "^(\+\+\+|---)" | git hash-object --stdin
+   git diff <new-base> <new-tip> | grep -E "^[+-]" | grep -vE "^(\+\+\+|---)" | git hash-object --stdin
+   ```
+
 5. **Re-run the verification loop above at every commit.** Replayed commits do not run the
    pre-commit hook, so even its working-tree guarantee is gone.
 
@@ -103,12 +125,26 @@ make a throwaway `fixup!` commit, rebase, and see whether `git log` still shows 
 message. Without the blank line git reads the directive and the subject as one paragraph, autosquash
 matches nothing, and the commit sits unconsumed. The tree sha must be unchanged.
 
+**When two commits share a subject, name the target by its sha.** `amend! <sha>` and `fixup! <sha>`
+match by hash prefix, which a repeated subject cannot do unambiguously. Afterwards, compare each
+rewritten commit's tree with the tree the same commit had before the rebase, not only the tip's. A
+message-only rewrite leaves every one of them identical.
+
 ### Traps
 
 - **A fixup can only target a commit whose version of the file the diff applies to.** A conflicting
-  rebase means the target is wrong. Abort, re-blame the whole hunk, re-target, redo.
+  rebase usually means the hunk's context came from a later commit. Abort, re-blame the whole hunk
+  rather than one line, and check who wrote the **lines the fix changes**. If a later commit wrote
+  them, the target is wrong: re-target and redo. If the target wrote them and a later commit only
+  rewrote the lines around them, the target is right and the conflicts are expected, one at the
+  target and its mirror when the later commit replays. Resolve each to that commit's own code with
+  the fix carried in, and let the tree comparison prove the result.
 - **A fixup can invalidate the receiving commit's message.** After every autosquash, re-read the
   message of every commit that received one.
+- **A guard folds back only as far as the thing it guards exists.** The same holds for a test: it
+  may call only what already exists at the target. A test using a helper that a later commit added
+  leaves the folded commit failing its own type-check, which the tree comparison cannot show and
+  only the per-commit verification loop does.
 
 ## Traps that have cost time in this repo
 
@@ -155,7 +191,8 @@ stash survives until dropped.
 
 Prove equivalence before removing anything, several ways rather than one: every commit reachable
 from the integration branch (`git merge-base --is-ancestor`), zero commits unique to the branch,
-identical tree shas, an empty `git diff <branch> <base>`, and a clean tree. A rebase-merged branch
+identical tree shas, an empty `git diff <branch> <base>`, the local integration branch equal to its
+remote, and a clean tree. A rebase-merged branch
 carries the same commits under new shas, so comparing subjects matters as much as comparing shas.
 Print the old tip sha so the reflog entry stays findable.
 
