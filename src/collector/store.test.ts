@@ -155,8 +155,8 @@ describe("createDynamoNotificationLog", () => {
     await expect(createDynamoNotificationLog({ client, tableName: TABLE }).notifiedSpans("sauna")).resolves.toEqual([]);
   });
 
-  // The caller compares by overlap, so the stored end matters as much as the
-  // start. Returning only the key would make every stored span zero-length.
+  // The caller compares the range of starts, so the last start matters as much
+  // as the first. Returning only the key would leave every range without an end.
   it("returns each stored span whole, not just its key", async () => {
     const { client } = fakeClient([
       {

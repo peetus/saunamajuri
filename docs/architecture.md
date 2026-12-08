@@ -72,9 +72,9 @@ Every hourly run reprocesses the same data, so each write has to be safe to repe
 
 - **Price slots** are upserts keyed by their start instant. Re-fetching a day rewrites it with the
   same values.
-- **Alerts** are deduplicated by marker, compared by overlap rather than equality. The lead-time
-  cutoff advances every run, so the same stretch of cheap power is found starting one slot later
-  each hour; comparing start times re-sent it every hour.
+- **Alerts** are deduplicated by marker, compared by overlap of their starts rather than equality.
+  The lead-time cutoff advances every run, so the same stretch of cheap power is found starting one
+  slot later each hour; comparing start times re-sent it every hour.
 - **Rules** are upserts keyed by id, so a write with an existing id silently replaces that rule
   rather than adding another.
 

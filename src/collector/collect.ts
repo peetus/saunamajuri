@@ -43,8 +43,8 @@ export function createCollector({ fetchPrices, store, notifications, notifier, r
     const pending: Alert[] = [];
 
     for (const rule of configured) {
-      // By overlap, not by start time: the lead-time cutoff advances every run,
-      // so the same trough is reported one slot later each hour.
+      // By shared starts, not by first start: the lead-time cutoff advances
+      // every run, so the same trough is reported one slot later each hour.
       const alreadySent = await notifications.notifiedSpans(rule.id);
 
       for (const span of findQualifyingSpans(slots, rule, runAt)) {

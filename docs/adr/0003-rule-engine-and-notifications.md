@@ -34,13 +34,22 @@ every point in the range by construction.
 Spans are ordered by time rather than by price, for the same reason the change was made: ranking by
 price puts the overnight span first and buries the one at a usable hour beneath it.
 
-Windows that have already been emailed about are recorded as markers in the same table, and a
-candidate is compared against them by overlap rather than by start time. Equality is the obvious
-implementation and it is wrong: the engine ignores slots inside a rule's lead time, so as the
-cutoff advances each hour the same cheap stretch is reported one slot later, with a different start
-each time. Comparing starts sent a fresh email every hour until the stretch arrived. Overlap asks
-the question that was meant all along, which is whether this is the same stretch of cheap power,
-not whether it begins at the same instant.
+Spans that have already been emailed about are recorded as markers in the same table, and a
+candidate is compared against them by overlap of the starts each offers rather than by its first
+start. Equality is the obvious implementation and it is wrong: the engine ignores slots inside a
+rule's lead time, so as the cutoff advances each hour the same cheap stretch is reported one slot
+later, with a different start each time. Comparing first starts sent a fresh email every hour until
+the stretch arrived. Overlap asks the question that was meant all along, which is whether this span
+offers a start the reader has already been given.
+
+Overlap of the stretches the runs cover, from the first start to the end of the last run, is too
+broad. A trough whose starts lie after an earlier span's, with dearer starts between them, has runs
+that reach into that span's stretch, and it was suppressed though none of its starts had been
+offered. Starts are enough to recognise the same trough seen again: prices are fixed a day ahead and
+the cutoff only removes starts from the front, so a later sighting shares a start with the reported
+span for as long as any of its starts is still ahead of the cutoff. Starts that the next day's
+prices add to a trough are not reported while it is suppressed, and once its reported starts have
+all passed, they are alerted on once, as the new information they are.
 
 The marker is written after the notification is sent, not before. Writing first would lose an alert
 whenever the send failed, because the marker would suppress the retry. Writing after can duplicate

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createCollector, type CollectorResult } from "./collect.js";
-import { type Notifier } from "./notify.js";
+import { type Alert, type Notifier } from "./notify.js";
 import { type RuleStore } from "./rule-store.js";
 import { type NotificationLog, type PriceStore } from "./store.js";
 import { type PriceSlot, type Rule, type Span } from "../rules/types.js";
@@ -66,8 +66,8 @@ function harness(options: Options = {}): Harness {
 
   const wholeDay: Span = {
     firstStart: "2026-09-21T00:00:00.000Z",
-    lastStart: "2026-09-21T00:00:00.000Z",
-    endDate: "2026-09-22T00:00:00.000Z",
+    lastStart: "2026-09-21T23:45:00.000Z",
+    endDate: "2026-09-22T00:15:00.000Z",
     cheapestPrice: 1,
     dearestPrice: 1,
   };
@@ -268,8 +268,8 @@ describe("createCollector", () => {
   it("suppresses a span that merely slid forward inside a known trough", async () => {
     const sentAlready: Span = {
       firstStart: "2026-09-21T00:45:00.000Z",
-      lastStart: "2026-09-21T00:45:00.000Z",
-      endDate: "2026-09-21T01:15:00.000Z",
+      lastStart: "2026-09-21T01:00:00.000Z",
+      endDate: "2026-09-21T01:30:00.000Z",
       cheapestPrice: 1,
       dearestPrice: 1,
     };
@@ -287,5 +287,36 @@ describe("createCollector", () => {
     });
 
     expect((await collect()).alerted).toEqual([]);
+  });
+
+  it("alerts on a span whose runs reach into one already sent but share none of its starts", async () => {
+    const sentAlready: Span = {
+      firstStart: "2026-09-21T00:30:00.000Z",
+      lastStart: "2026-09-21T00:45:00.000Z",
+      endDate: "2026-09-21T01:15:00.000Z",
+      cheapestPrice: 1,
+      dearestPrice: 1,
+    };
+    const sent: Alert[][] = [];
+
+    const collect = createCollector({
+      fetchPrices: () => Promise.resolve(slots(1)),
+      store: { putPrices: () => Promise.resolve() },
+      notifications: {
+        notifiedSpans: () => Promise.resolve([sentAlready]),
+        markNotified: () => Promise.resolve(),
+      },
+      notifier: {
+        sendAlerts: (alerts) => {
+          sent.push(alerts);
+          return Promise.resolve();
+        },
+      },
+      rules: ruleStore([SAUNA]),
+      now: () => NOW,
+    });
+
+    expect((await collect()).alerted).toEqual(["sauna"]);
+    expect(sent.flat().map((alert) => alert.span.firstStart)).toEqual(["2026-09-21T01:00:00.000Z"]);
   });
 });

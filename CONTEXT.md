@@ -84,9 +84,11 @@ is never reported.
 ## Marker
 
 A record that a span has already been reported for a rule, so the next run does
-not report it again. Compared by **overlap**, not by start time: the lead-time
-cutoff advances every run, so the same stretch of cheap power is found starting
-one slot later each hour. Two spans that intersect at all are the same alert.
+not report it again. Compared by **overlap of starts**, not by first start: the
+lead-time cutoff advances every run, so the same stretch of cheap power is found
+starting one slot later each hour. Two spans that offer a start in common are
+the same alert. Spans whose runs overlap but whose starts do not are separate
+alerts, since none of the later starts has been reported.
 
 ## Collector
 
