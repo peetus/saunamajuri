@@ -110,6 +110,20 @@ describe("findQualifyingSpans", () => {
       expect(spans[0].lastStart).toBe(at(0));
     });
 
+    // A one-slot run has no window to check for contiguity, so only the merge
+    // can keep the starts on either side of a hole apart.
+    it("does not merge one-slot runs across a missing slot", () => {
+      const present = slots(1, 1, 1, 1);
+      const withHole = [present[0], present[3]];
+
+      const spans = findQualifyingSpans(withHole, rule({ durationMinutes: 15 }), NOW);
+
+      expect(spans.map((span) => [span.firstStart, span.lastStart])).toEqual([
+        [at(0), at(0)],
+        [at(3), at(3)],
+      ]);
+    });
+
     it("accepts slots handed over out of order", () => {
       const ordered = slots(1, 2, 3, 4);
       const shuffled = [ordered[3], ordered[0], ordered[2], ordered[1]];

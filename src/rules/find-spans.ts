@@ -65,7 +65,7 @@ function qualifyingStarts(candidates: PriceSlot[], needed: number, ceiling: numb
 }
 
 /**
- * Groups adjacent starts, so each span is a range the appliance may begin in.
+ * Groups starts one slot apart, so each span is a range the appliance may begin in.
  *
  * Starts rather than slots, which is the subtle part. Merging the slots whose
  * combined average is within the ceiling would admit a span containing runs
@@ -94,7 +94,7 @@ function merge(starts: Start[], candidates: PriceSlot[], needed: number): Span[]
   };
 
   for (const start of starts) {
-    if (group.length > 0 && start.index !== group[group.length - 1].index + 1) {
+    if (group.length > 0 && !isNextSlot(group[group.length - 1].startDate, start.startDate)) {
       close();
     }
     group.push(start);
@@ -107,10 +107,13 @@ function merge(starts: Start[], candidates: PriceSlot[], needed: number): Span[]
 /** True when every slot from `from` to `to` starts exactly one slot after the previous one. */
 function isContiguous(slots: PriceSlot[], from: number, to: number): boolean {
   for (let i = from; i < to; i++) {
-    const expected = new Date(slots[i].startDate).getTime() + SLOT_MS;
-    if (new Date(slots[i + 1].startDate).getTime() !== expected) {
+    if (!isNextSlot(slots[i].startDate, slots[i + 1].startDate)) {
       return false;
     }
   }
   return true;
+}
+
+function isNextSlot(previous: string, next: string): boolean {
+  return new Date(next).getTime() === new Date(previous).getTime() + SLOT_MS;
 }
