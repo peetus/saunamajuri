@@ -19,7 +19,11 @@
 set -u
 
 CACHE="$(git rev-parse --git-dir)/identifiers"
+CACHED_FOR="$CACHE.remote"
 EXTRA="$(git rev-parse --git-dir)/identifiers.local"
+# Git passes the remote's name and URL. The URL decides which repository's ids
+# are kept out, since a push need not go to origin.
+TARGET_URL="${2:-$(git config --get remote.origin.url 2>/dev/null)}"
 MAX_AGE_HOURS=24
 STACK=SaunamajuriStack
 REGION=eu-north-1
@@ -37,6 +41,8 @@ aws_cli() {
 
 stale() {
   [ -s "$CACHE" ] || return 0
+  # A cache derived for another remote, or by a version that did not record one.
+  [ "$(cat "$CACHED_FOR" 2>/dev/null)" = "$TARGET_URL" ] || return 0
   find "$CACHE" -mmin +$((MAX_AGE_HOURS * 60)) 2>/dev/null | grep -q . && return 0
   return 1
 }
@@ -71,11 +77,15 @@ derive() {
   printf '%s\n' "$endpoints" | tr '\t' '\n'
 
   # The ids GitHub puts in an OIDC subject. Numbers, so no pattern finds them.
-  remote=$(git config --get remote.origin.url 2>/dev/null |
-    sed -E 's#^git@github\.com:#https://github.com/#; s#^https://github\.com/##; s#\.git$##')
-  case "$remote" in
-    "" | *:* | */*/*) return 0 ;; # No remote, or not on GitHub: no ids to read from it.
+  # Any URL naming github.com counts, an SSH host alias such as github.com-work
+  # included, and one that names it but yields no owner/repo is refused.
+  case "$TARGET_URL" in
+    *github.com*) ;;
+    *) return 0 ;; # Not on GitHub: no ids to read from it.
   esac
+  remote=$(printf '%s\n' "$TARGET_URL" | sed -E 's#^.*github\.com[^:/]*[:/]##; s#\.git$##; s#/$##')
+  printf '%s\n' "$remote" | grep -qE '^[^/]+/[^/]+$' ||
+    { echo "pre-push: could not read owner/repo from the GitHub remote URL." >&2; return 1; }
   command -v gh >/dev/null 2>&1 ||
     { echo "pre-push: gh is needed to read the GitHub repository ids." >&2; return 1; }
   # On an error gh prints the error body to stdout, so the status decides.
@@ -92,6 +102,7 @@ if stale; then
     exit 1
   fi
   printf '%s\n' "$derived" | sed '/^$/d; /^None$/d' | sort -u >"$CACHE"
+  printf '%s\n' "$TARGET_URL" >"$CACHED_FOR"
   # Verbatim, because a substring search needs them. Nothing under .git is
   # trackable, so this cannot reach the repository, but it is still the one file
   # that collects these values in one place. The chmod is a no-op on Windows,
