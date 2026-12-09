@@ -24,7 +24,7 @@
     "@stryker-mutator/vitest-runner": "^10.1.1",
     "@types/aws-lambda": "^8.10.163",
     "@types/node": "^24.10.1",
-    "aws-cdk": "2.1142.0",
+    "aws-cdk": "2.1149.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.11.0",
     "eslint-config-prettier": "^10.1.8",
