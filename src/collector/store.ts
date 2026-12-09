@@ -39,9 +39,10 @@ export interface NotificationLog {
   /**
    * The starts this rule has already alerted on, within the markers' lifetime.
    *
-   * Only markers made under the rule's current settings. An edited rule finds
-   * different spans, and a marker from before the edit would otherwise hide
-   * starts that were never reported.
+   * Only markers whose settings found every start the rule's current ones can.
+   * A raised ceiling, a shorter lead time or another duration finds starts no
+   * earlier marker covers, and one would otherwise hide them. A stricter rule
+   * only finds fewer, so its markers still stand.
    */
   notifiedSpans(rule: Rule): Promise<StartRange[]>;
   /** Records that alerts went out, one marker per span. */
@@ -157,9 +158,25 @@ async function writeBatch(
   );
 }
 
-/** The settings that decide a rule's spans, so a marker records which version of the rule made it. */
-function settingsOf(rule: Rule): string {
-  return [rule.durationMinutes, rule.maxAveragePrice, rule.minLeadTimeMinutes].join("/");
+/** The settings that decide which starts a rule finds, as a marker records them. */
+type MadeUnder = Pick<Rule, "durationMinutes" | "maxAveragePrice" | "minLeadTimeMinutes">;
+
+function madeUnder({ durationMinutes, maxAveragePrice, minLeadTimeMinutes }: Rule): MadeUnder {
+  return { durationMinutes, maxAveragePrice, minLeadTimeMinutes };
+}
+
+/** True when a marker made under `made` found every start `rule` can, so it still covers them. */
+function stillCovers(made: MadeUnder | undefined, rule: Rule): boolean {
+  // Markers from before settings were recorded. Counting them avoids sending
+  // every live alert again on deploy, and they expire within the week.
+  if (made === undefined) {
+    return true;
+  }
+  return (
+    made.durationMinutes === rule.durationMinutes &&
+    rule.maxAveragePrice <= made.maxAveragePrice &&
+    rule.minLeadTimeMinutes >= made.minLeadTimeMinutes
+  );
 }
 
 export function createDynamoNotificationLog({ client, tableName, delay = sleep }: DynamoStoreDeps): NotificationLog {
@@ -175,7 +192,7 @@ export function createDynamoNotificationLog({ client, tableName, delay = sleep }
       });
 
       return items
-        .filter((item) => item.settings === settingsOf(rule))
+        .filter((item) => stillCovers(item.madeUnder as MadeUnder | undefined, rule))
         .map((item) => ({ firstStart: item.sk as string, lastStart: item.lastStart as string }));
     },
 
@@ -187,7 +204,7 @@ export function createDynamoNotificationLog({ client, tableName, delay = sleep }
         pk: `NOTIF#${rule.id}`,
         sk: span.firstStart,
         lastStart: span.lastStart,
-        settings: settingsOf(rule),
+        madeUnder: madeUnder(rule),
         ttl,
       }));
 

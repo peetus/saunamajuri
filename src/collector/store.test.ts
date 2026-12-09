@@ -151,7 +151,11 @@ describe("createDynamoNotificationLog", () => {
       pk: `NOTIF#${rule.id}`,
       sk: span.firstStart,
       lastStart: span.lastStart,
-      settings: `${String(rule.durationMinutes)}/${String(rule.maxAveragePrice)}/${String(rule.minLeadTimeMinutes)}`,
+      madeUnder: {
+        durationMinutes: rule.durationMinutes,
+        maxAveragePrice: rule.maxAveragePrice,
+        minLeadTimeMinutes: rule.minLeadTimeMinutes,
+      },
       ttl: Math.floor(NOW.getTime() / 1000) + 7 * 24 * 60 * 60,
     };
   }
@@ -174,14 +178,36 @@ describe("createDynamoNotificationLog", () => {
 
   it.each([
     ["a raised ceiling", { maxAveragePrice: 4 }],
-    ["a shorter run", { durationMinutes: 60 }],
     ["a shorter lead time", { minLeadTimeMinutes: 0 }],
-  ])("ignores a marker made before %s", async (_case, edit) => {
+    ["a shorter run", { durationMinutes: 60 }],
+    ["a longer run", { durationMinutes: 180 }],
+  ])("ignores a marker made before %s, which finds starts it does not cover", async (_case, edit) => {
     const { client } = fakeClient([{ Items: [marker(SAUNA, SPAN)] }]);
 
     await expect(
       createDynamoNotificationLog({ client, tableName: TABLE }).notifiedSpans({ ...SAUNA, ...edit }),
     ).resolves.toEqual([]);
+  });
+
+  it.each([
+    ["a lowered ceiling", { maxAveragePrice: 2 }],
+    ["a longer lead time", { minLeadTimeMinutes: 120 }],
+  ])("keeps a marker made before %s, which only finds fewer starts", async (_case, edit) => {
+    const { client } = fakeClient([{ Items: [marker(SAUNA, SPAN)] }]);
+
+    await expect(
+      createDynamoNotificationLog({ client, tableName: TABLE }).notifiedSpans({ ...SAUNA, ...edit }),
+    ).resolves.toEqual([SPAN]);
+  });
+
+  it("counts a marker written before settings were recorded", async () => {
+    const legacy = marker(SAUNA, SPAN);
+    delete legacy.madeUnder;
+    const { client } = fakeClient([{ Items: [legacy] }]);
+
+    await expect(
+      createDynamoNotificationLog({ client, tableName: TABLE }).notifiedSpans({ ...SAUNA, maxAveragePrice: 9 }),
+    ).resolves.toEqual([SPAN]);
   });
 
   it("follows the cursor across pages of markers", async () => {
