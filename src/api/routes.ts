@@ -24,36 +24,47 @@ function json(statusCode: number, body: unknown): APIGatewayProxyStructuredResul
 // `sauna` and `dishwasher`.
 const RULE_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
-/** Validates an untrusted body into a Rule, or returns null. */
-function parseRule(body: string): Rule | null {
+// A rule that can never fire is silent, which reads as expensive electricity
+// rather than as a mistake. The feed reaches at most a day and a half ahead, the
+// next Finnish day once it is published around midday, so a later start is never
+// found. Nothing this serves runs for longer than a day.
+const MAX_DURATION_MINUTES = 24 * 60;
+const MAX_LEAD_MINUTES = 36 * 60;
+
+const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+
+/** True for a whole number of minutes from `min` to `max`. Rejects NaN, Infinity and non-numbers. */
+function isMinutes(value: unknown, min: number, max: number): value is number {
+  return Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
+}
+
+/** Validates an untrusted body into a Rule, or says what is wrong with it. */
+function parseRule(body: string): Rule | string {
   let raw: unknown;
   try {
     raw = JSON.parse(body);
   } catch {
-    return null;
+    return "body must be JSON";
   }
 
   if (typeof raw !== "object" || raw === null) {
-    return null;
+    return "body must be a JSON object";
   }
 
   const { id, durationMinutes, maxAveragePrice, minLeadTimeMinutes } = raw as Record<string, unknown>;
 
   if (typeof id !== "string" || !RULE_ID.test(id)) {
-    return null;
+    return "id must be 1 to 32 lowercase letters, digits, - or _, starting with a letter or digit";
   }
-
-  // Finite rather than merely a number: a NaN ceiling compares false against
-  // every price, so the rule would never fire and would read as a silent
-  // failure rather than input that was rejected.
-  if (typeof durationMinutes !== "number" || !Number.isFinite(durationMinutes) || durationMinutes <= 0) {
-    return null;
+  if (!isMinutes(durationMinutes, 1, MAX_DURATION_MINUTES)) {
+    return `durationMinutes must be a whole number from 1 to ${String(MAX_DURATION_MINUTES)}`;
   }
+  // JSON has no NaN, but 1e999 parses to Infinity, a ceiling every price is under.
   if (typeof maxAveragePrice !== "number" || !Number.isFinite(maxAveragePrice)) {
-    return null;
+    return "maxAveragePrice must be a finite number";
   }
-  if (typeof minLeadTimeMinutes !== "number" || !Number.isFinite(minLeadTimeMinutes) || minLeadTimeMinutes < 0) {
-    return null;
+  if (!isMinutes(minLeadTimeMinutes, 0, MAX_LEAD_MINUTES)) {
+    return `minLeadTimeMinutes must be a whole number from 0 to ${String(MAX_LEAD_MINUTES)}`;
   }
 
   return { id, durationMinutes, maxAveragePrice, minLeadTimeMinutes };
@@ -66,6 +77,9 @@ export function createRouter({ rules, now }: RouterDeps): Router {
     if (key === "GET /prices") {
       // "Today" is the Finnish day, matching the partition the collector writes.
       const requested = event.queryStringParameters?.day;
+      if (requested !== undefined && requested !== "" && !DAY.test(requested)) {
+        return json(400, { error: "day must be YYYY-MM-DD" });
+      }
       const day = requested === undefined || requested === "" ? helsinkiDate(now()) : requested;
       return json(200, { day, prices: await rules.getPricesForDay(day) });
     }
@@ -81,8 +95,8 @@ export function createRouter({ rules, now }: RouterDeps): Router {
 
       const body = event.isBase64Encoded === true ? Buffer.from(event.body, "base64").toString("utf8") : event.body;
       const rule = parseRule(body);
-      if (rule === null) {
-        return json(400, { error: "id, durationMinutes, maxAveragePrice and minLeadTimeMinutes are required" });
+      if (typeof rule === "string") {
+        return json(400, { error: rule });
       }
 
       try {
@@ -98,6 +112,6 @@ export function createRouter({ rules, now }: RouterDeps): Router {
       return json(200, { saved: rule.id });
     }
 
-    return json(404, { error: `no route for ${key}` });
+    return json(404, { error: "not found" });
   };
 }

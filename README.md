@@ -160,10 +160,20 @@ Temporary credentials, from SSO or an assumed role, also need
 from API Gateway and never reaches the Lambda.
 
 A dishwasher draws far less than a sauna, so it tolerates a looser ceiling; set
-the ceiling per appliance rather than globally. Ids are lowercase letters,
-digits, `-` and `_`, up to 32 characters.
+the ceiling per appliance rather than globally.
 
-**Read prices.** Defaults to the current Finnish day.
+- `id`: lowercase letters, digits, `-` and `_`, starting with a letter or digit,
+  up to 32 characters. Writing an existing id replaces that rule.
+- `durationMinutes`: whole minutes from 1 to 1440, rounded up to 15-minute slots.
+- `maxAveragePrice`: c/kWh, any finite number. Prices can go below zero.
+- `minLeadTimeMinutes`: whole minutes from 0 to 2160. The feed reaches at most
+  about a day and a half ahead, so a later start could never be found.
+
+An invalid rule gets a 400 naming the first field at fault. Past ten rules a new
+id gets a 409.
+
+**Read prices.** Defaults to the current Finnish day. `day` is `YYYY-MM-DD`,
+anything else gets a 400, and a day with no prices stored gives an empty list.
 
 ```bash
 curl -s "$API/prices"
