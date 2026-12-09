@@ -1,6 +1,6 @@
 import { PublishCommand, type SNSClient } from "@aws-sdk/client-sns";
 import { type Rule, type Span } from "../rules/types.js";
-import { helsinkiDateTime } from "../time.js";
+import { helsinkiWeekdayTime } from "../time.js";
 
 // SNS documents the subject cap as 100 characters and rejects newlines. A
 // rejected publish loses the whole batch for that run, so this is the last
@@ -24,7 +24,7 @@ export interface SnsNotifierDeps {
 }
 
 function at(instant: string): string {
-  return helsinkiDateTime(new Date(instant));
+  return helsinkiWeekdayTime(new Date(instant));
 }
 
 function money(value: number): string {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { helsinkiDate, helsinkiDateTime } from "./time.js";
+import { helsinkiDate, helsinkiWeekdayTime } from "./time.js";
 
 describe("helsinkiDate", () => {
   it("agrees with UTC in the middle of the day", () => {
@@ -22,6 +22,21 @@ describe("helsinkiDate", () => {
     expect(helsinkiDate(new Date("2026-01-15T22:00:00.000Z"))).toBe("2026-01-16");
   });
 
+  // The clocks go back at 01:00Z on 25 October, so that Finnish day runs from
+  // 21:00Z under the summer offset to 22:00Z under the winter one.
+  it("gives the day the clocks go back its 25 hours", () => {
+    expect(helsinkiDate(new Date("2026-10-24T21:00:00.000Z"))).toBe("2026-10-25");
+    expect(helsinkiDate(new Date("2026-10-25T21:59:00.000Z"))).toBe("2026-10-25");
+    expect(helsinkiDate(new Date("2026-10-25T22:00:00.000Z"))).toBe("2026-10-26");
+  });
+
+  // And forward at 01:00Z on 29 March, from 22:00Z under winter to 21:00Z.
+  it("gives the day the clocks go forward its 23 hours", () => {
+    expect(helsinkiDate(new Date("2026-03-28T22:00:00.000Z"))).toBe("2026-03-29");
+    expect(helsinkiDate(new Date("2026-03-29T20:59:00.000Z"))).toBe("2026-03-29");
+    expect(helsinkiDate(new Date("2026-03-29T21:00:00.000Z"))).toBe("2026-03-30");
+  });
+
   it("sorts lexicographically, so it can be part of a sort key", () => {
     const dates = [
       helsinkiDate(new Date("2026-09-22T12:00:00.000Z")),
@@ -33,8 +48,13 @@ describe("helsinkiDate", () => {
   });
 });
 
-describe("helsinkiDateTime", () => {
+describe("helsinkiWeekdayTime", () => {
   it("renders a weekday and a Finnish-notation time", () => {
-    expect(helsinkiDateTime(new Date("2026-09-21T20:00:00.000Z"))).toBe("ma 23.00");
+    expect(helsinkiWeekdayTime(new Date("2026-09-21T20:00:00.000Z"))).toBe("ma 23.00");
+  });
+
+  it("renders the repeated hour the same both times the clocks show it", () => {
+    expect(helsinkiWeekdayTime(new Date("2026-10-25T00:15:00.000Z"))).toBe("su 03.15");
+    expect(helsinkiWeekdayTime(new Date("2026-10-25T01:15:00.000Z"))).toBe("su 03.15");
   });
 });
