@@ -146,7 +146,7 @@ it("leaves retrying a failed collection to the next scheduled run", () => {
 
 it("throttles the API stage", () => {
   synth().hasResourceProperties("AWS::ApiGatewayV2::Stage", {
-    DefaultRouteSettings: { ThrottlingBurstLimit: 20, ThrottlingRateLimit: 10 },
+    DefaultRouteSettings: { ThrottlingBurstLimit: 5, ThrottlingRateLimit: 1 },
   });
 });
 

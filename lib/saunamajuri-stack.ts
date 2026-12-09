@@ -136,17 +136,18 @@ export class SaunamajuriStack extends cdk.Stack {
       authorizer: new authorizers.HttpIamAuthorizer(),
     });
 
-    // Caps request rate, which bounds spend and the volume of abuse. It does not
-    // bound concurrency: 10 requests a second against a 10 second timeout leaves
-    // far more in flight than the account's 10 executions, and reserved
-    // concurrency cannot be set here at all. Starving the collector is made less
-    // likely rather than prevented. Reached through the CfnStage because HttpApi
+    // Caps request rate, which bounds spend and the volume of abuse. One user
+    // needs no more than a request a second, and the burst covers a script that
+    // makes a few calls back to back. It does not bound concurrency: requests that
+    // each ran to the 10 second timeout could still hold all of the account's 10
+    // executions, and reserved concurrency cannot be set here at all. Starving
+    // the collector is made less likely rather than prevented. Reached through the CfnStage because HttpApi
     // exposes no throttle property.
     if (httpApi.defaultStage === undefined) {
       throw new Error("the HTTP API has no default stage to throttle");
     }
     const stage = httpApi.defaultStage.node.defaultChild as apigw.CfnStage;
-    stage.defaultRouteSettings = { throttlingRateLimit: 10, throttlingBurstLimit: 20 };
+    stage.defaultRouteSettings = { throttlingRateLimit: 1, throttlingBurstLimit: 5 };
 
     // GitHub Actions presents a short-lived OIDC token instead of an access key,
     // so no long-lived AWS credential exists to leak from the repository.

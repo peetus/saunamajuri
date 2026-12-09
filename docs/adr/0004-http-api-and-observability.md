@@ -66,7 +66,9 @@ needs to run at all, which turns a request flood into a stoppage rather than a b
 A rule-count limit, pagination and stage throttling each bound one of these, and all three are
 cheaper than the authorizer they do not replace. All three have since been taken: `putRule` refuses
 a new id past ten rules, both queries follow `LastEvaluatedKey` to exhaustion, and the stage caps at
-10 requests a second with a burst of 20.
+1 request a second with a burst of 5. The cap was first 10 and 20, which sustained would have cost
+tens of dollars a month in requests alone, more than this service's whole budget, for capacity one
+user never uses.
 
 The rule count is a read followed by a write rather than a condition expression, because a condition
 expression cannot count. Two writes racing can therefore both pass the check, so the limit bounds

@@ -466,8 +466,8 @@ exports[`matches the approved infrastructure snapshot 1`] = `
         },
         "AutoDeploy": true,
         "DefaultRouteSettings": {
-          "ThrottlingBurstLimit": 20,
-          "ThrottlingRateLimit": 10,
+          "ThrottlingBurstLimit": 5,
+          "ThrottlingRateLimit": 1,
         },
         "StageName": "$default",
       },
