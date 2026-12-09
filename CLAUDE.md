@@ -8,6 +8,10 @@ reads every diff and commits it themselves.
 - **Never commit until asked, and asked for that commit.** Permission to commit
   one piece of work does not carry to the next. "Commit this" means this, not
   the work that follows it. If in doubt, stage and stop.
+- **Multi-step work on a branch is the exception: commit as it goes.** One
+  commit per concern, without asking for each, and the handover comes when the
+  unit of work is done. The maintainer reviews the branch's commits before
+  pushing it. Small changes on `main` keep the rule above.
 - **Never push. Ever.** Not after a commit, not to finish a task, not because it
   is obviously the next step. Pushing is the maintainer's own act. Give them the
   command and stop.

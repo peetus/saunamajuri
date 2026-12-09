@@ -36,6 +36,8 @@ git switch -c <kebab-case-name> --no-track origin/main
   does not test those commits one by one, so run the verification loop under "Splitting staged
   work" over every commit before handing the branch over.
 - **The deploy happens at the merge.** The push to `main` that the merge makes is what triggers it.
+- **Commit as you go**, one commit per concern, as `CLAUDE.md` allows on a branch. Hand over when
+  the work is done, listing the branch's commits, since the review happens there.
 - Draft the body with the `pr-description` skill. After the merge, see "Deleting a merged branch".
 
 **Establish what is already published before rewriting anything.** A log listing says nothing about
