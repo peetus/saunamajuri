@@ -55,6 +55,10 @@ export class SaunamajuriStack extends cdk.Stack {
       handler: "handler",
       runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.seconds(30),
+      // The schedule invokes asynchronously, and Lambda would retry a failed run
+      // twice within minutes. A run that fails after publishing would then send
+      // the same email again each time. The next hourly run is the retry.
+      retryAttempts: 0,
       // Two Finnish days of slots are held at once, which has measured 119 MB.
       // Lambda bills GB-seconds and scales CPU with memory, so headroom here is
       // close to cost-neutral.

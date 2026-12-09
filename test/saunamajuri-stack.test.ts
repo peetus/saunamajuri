@@ -1,5 +1,5 @@
 import * as cdk from "aws-cdk-lib";
-import { Template } from "aws-cdk-lib/assertions";
+import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, expect, it } from "vitest";
 import { SaunamajuriStack } from "../lib/saunamajuri-stack.js";
 
@@ -134,6 +134,14 @@ it("gives the collector headroom above its measured usage", () => {
   const collector = functions.find((fn) => fn.Properties?.Timeout === 30);
 
   expect(collector?.Properties?.MemorySize).toBeGreaterThanOrEqual(256);
+});
+
+it("leaves retrying a failed collection to the next scheduled run", () => {
+  synth().resourceCountIs("AWS::Lambda::EventInvokeConfig", 1);
+  synth().hasResourceProperties("AWS::Lambda::EventInvokeConfig", {
+    FunctionName: { Ref: Match.stringLikeRegexp("^Collector") },
+    MaximumRetryAttempts: 0,
+  });
 });
 
 it("throttles the API stage", () => {
