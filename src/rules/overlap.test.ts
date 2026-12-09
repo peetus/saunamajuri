@@ -1,19 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { overlaps } from "./overlap.js";
-import { type Span } from "./types.js";
+import { type StartRange } from "./types.js";
 
 const at = (hour: number, minute = 0): string =>
   `2026-09-22T${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}:00.000Z`;
 
-/** Starts from `firstHour` to `lastHour`:`lastMinute`, for a three-hour run. */
-function span(firstHour: number, lastHour: number, lastMinute = 0): Span {
-  return {
-    firstStart: at(firstHour),
-    lastStart: at(lastHour, lastMinute),
-    endDate: new Date(Date.parse(at(lastHour, lastMinute)) + 3 * 3_600_000).toISOString(),
-    cheapestPrice: 1,
-    dearestPrice: 1,
-  };
+/**
+ * Starts from `firstHour` to `lastHour`:`lastMinute`. The tests read them as
+ * starts of a three-hour run, so a span's runs reach three hours past its last start.
+ */
+function span(firstHour: number, lastHour: number, lastMinute = 0): StartRange {
+  return { firstStart: at(firstHour), lastStart: at(lastHour, lastMinute) };
 }
 
 describe("overlaps", () => {

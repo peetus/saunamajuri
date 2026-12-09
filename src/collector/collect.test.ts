@@ -3,7 +3,7 @@ import { createCollector, type CollectorResult } from "./collect.js";
 import { type Alert, type Notifier } from "./notify.js";
 import { type RuleStore } from "./rule-store.js";
 import { type NotificationLog, type PriceStore } from "./store.js";
-import { type PriceSlot, type Rule, type Span } from "../rules/types.js";
+import { type PriceSlot, type Rule, type Span, type StartRange } from "../rules/types.js";
 
 const NOW = new Date("2026-09-21T00:00:00.000Z");
 
@@ -64,13 +64,7 @@ function harness(options: Options = {}): Harness {
     },
   };
 
-  const wholeDay: Span = {
-    firstStart: "2026-09-21T00:00:00.000Z",
-    lastStart: "2026-09-21T23:45:00.000Z",
-    endDate: "2026-09-22T00:15:00.000Z",
-    cheapestPrice: 1,
-    dearestPrice: 1,
-  };
+  const wholeDay: StartRange = { firstStart: "2026-09-21T00:00:00.000Z", lastStart: "2026-09-21T23:45:00.000Z" };
 
   const notifications: NotificationLog = {
     notifiedSpans: (rule) =>
@@ -128,7 +122,6 @@ describe("createCollector", () => {
           span: {
             firstStart: "2026-09-21T01:00:00.000Z",
             lastStart: "2026-09-21T01:00:00.000Z",
-            endDate: "2026-09-21T01:30:00.000Z",
             cheapestPrice: 1,
             dearestPrice: 1,
           },
@@ -272,13 +265,7 @@ describe("createCollector", () => {
   // The lead-time cutoff advances every run, so the same trough is reported one
   // slot later each hour. Comparing starts for equality would re-alert on it.
   it("suppresses a span that merely slid forward inside a known trough", async () => {
-    const sentAlready: Span = {
-      firstStart: "2026-09-21T00:45:00.000Z",
-      lastStart: "2026-09-21T01:00:00.000Z",
-      endDate: "2026-09-21T01:30:00.000Z",
-      cheapestPrice: 1,
-      dearestPrice: 1,
-    };
+    const sentAlready: StartRange = { firstStart: "2026-09-21T00:45:00.000Z", lastStart: "2026-09-21T01:00:00.000Z" };
 
     const collect = createCollector({
       fetchPrices: () => Promise.resolve(slots(1)),
@@ -296,13 +283,9 @@ describe("createCollector", () => {
   });
 
   it("alerts on a span whose runs reach into one already sent but share none of its starts", async () => {
-    const sentAlready: Span = {
-      firstStart: "2026-09-21T00:30:00.000Z",
-      lastStart: "2026-09-21T00:45:00.000Z",
-      endDate: "2026-09-21T01:15:00.000Z",
-      cheapestPrice: 1,
-      dearestPrice: 1,
-    };
+    // Thirty-minute runs from these starts end as late as 01:15, past the new
+    // span's first start at 01:00, but no start is shared.
+    const sentAlready: StartRange = { firstStart: "2026-09-21T00:30:00.000Z", lastStart: "2026-09-21T00:45:00.000Z" };
     const sent: Alert[][] = [];
 
     const collect = createCollector({

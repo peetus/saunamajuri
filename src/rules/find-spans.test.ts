@@ -42,7 +42,6 @@ describe("findQualifyingSpans", () => {
     expect(span).toEqual({
       firstStart: at(0),
       lastStart: at(0),
-      endDate: at(2),
       cheapestPrice: 1,
       dearestPrice: 1,
     });
@@ -53,7 +52,6 @@ describe("findQualifyingSpans", () => {
 
     expect(span.firstStart).toBe(at(0));
     expect(span.lastStart).toBe(at(2));
-    expect(span.endDate).toBe(at(4));
   });
 
   it("carries the cheapest and dearest averages across the span", () => {

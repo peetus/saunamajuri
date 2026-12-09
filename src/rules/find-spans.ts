@@ -3,9 +3,14 @@ import { type PriceSlot, type Rule, type Span } from "./types.js";
 const SLOT_MINUTES = 15;
 const SLOT_MS = SLOT_MINUTES * 60_000;
 
+/** A slot with its start parsed once, so neighbours compare as numbers. */
+interface TimedSlot extends PriceSlot {
+  at: number;
+}
+
 /** One qualifying start and what a run beginning there would average. */
 interface Start {
-  index: number;
+  at: number;
   startDate: string;
   averagePrice: number;
 }
@@ -25,29 +30,36 @@ export function findQualifyingSpans(slots: PriceSlot[], rule: Rule, now: Date): 
 
   const earliest = now.getTime() + rule.minLeadTimeMinutes * 60_000;
   const candidates = slots
-    .filter((slot) => new Date(slot.startDate).getTime() >= earliest)
-    .sort((a, b) => a.startDate.localeCompare(b.startDate));
+    .map((slot): TimedSlot => ({ ...slot, at: Date.parse(slot.startDate) }))
+    .filter((slot) => slot.at >= earliest)
+    .sort((a, b) => a.at - b.at);
 
-  const starts = qualifyingStarts(candidates, needed, rule.maxAveragePrice);
-  return merge(starts, candidates, needed);
+  return merge(qualifyingStarts(candidates, needed, rule.maxAveragePrice));
 }
 
-/** Every index at which a run of `needed` contiguous slots averages within `ceiling`. */
-function qualifyingStarts(candidates: PriceSlot[], needed: number, ceiling: number): Start[] {
+/** Every start at which a run of `needed` contiguous slots averages within `ceiling`. */
+function qualifyingStarts(candidates: TimedSlot[], needed: number, ceiling: number): Start[] {
   const starts: Start[] = [];
   let sum = 0;
+  let streak = 0;
 
-  // Sliding sum: each slot is added and dropped once, so the scan stays linear.
+  // A sliding sum over the current streak of contiguous slots, so each slot is
+  // added and dropped once and the scan stays linear. A gap ends the streak, and
+  // the sum starts again with the next one.
   for (let i = 0; i < candidates.length; i++) {
+    if (i === 0 || candidates[i].at !== candidates[i - 1].at + SLOT_MS) {
+      streak = 0;
+      sum = 0;
+    }
+    streak++;
     sum += candidates[i].price;
-    if (i >= needed) {
+    if (streak > needed) {
       sum -= candidates[i - needed].price;
     }
-    if (i < needed - 1) {
+    if (streak < needed) {
       continue;
     }
 
-    const start = i - needed + 1;
     // Rounded because the sliding sum drifts: flat 0.1 prices average
     // 0.10000000000000002 after one slide, which is over a 0.1 ceiling. The feed
     // quotes thousandths of a cent, so a real difference across even a day-long
@@ -58,11 +70,9 @@ function qualifyingStarts(candidates: PriceSlot[], needed: number, ceiling: numb
     if (!Number.isFinite(averagePrice) || averagePrice > ceiling) {
       continue;
     }
-    if (!isContiguous(candidates, start, i)) {
-      continue;
-    }
 
-    starts.push({ index: start, startDate: candidates[start].startDate, averagePrice });
+    const first = candidates[i - needed + 1];
+    starts.push({ at: first.at, startDate: first.startDate, averagePrice });
   }
 
   return starts;
@@ -76,7 +86,7 @@ function qualifyingStarts(candidates: PriceSlot[], needed: number, ceiling: numb
  * that are over it, and the promise a span makes is about every start inside
  * it, not about the stretch as a whole.
  */
-function merge(starts: Start[], candidates: PriceSlot[], needed: number): Span[] {
+function merge(starts: Start[]): Span[] {
   const spans: Span[] = [];
   let group: Start[] = [];
 
@@ -84,13 +94,10 @@ function merge(starts: Start[], candidates: PriceSlot[], needed: number): Span[]
     if (group.length === 0) {
       return;
     }
-    const first = group[0];
-    const last = group[group.length - 1];
     const averages = group.map((start) => start.averagePrice);
     spans.push({
-      firstStart: first.startDate,
-      lastStart: last.startDate,
-      endDate: new Date(new Date(candidates[last.index + needed - 1].startDate).getTime() + SLOT_MS).toISOString(),
+      firstStart: group[0].startDate,
+      lastStart: group[group.length - 1].startDate,
       cheapestPrice: Math.min(...averages),
       dearestPrice: Math.max(...averages),
     });
@@ -98,7 +105,7 @@ function merge(starts: Start[], candidates: PriceSlot[], needed: number): Span[]
   };
 
   for (const start of starts) {
-    if (group.length > 0 && !isNextSlot(group[group.length - 1].startDate, start.startDate)) {
+    if (group.length > 0 && start.at !== group[group.length - 1].at + SLOT_MS) {
       close();
     }
     group.push(start);
@@ -106,18 +113,4 @@ function merge(starts: Start[], candidates: PriceSlot[], needed: number): Span[]
   close();
 
   return spans;
-}
-
-/** True when every slot from `from` to `to` starts exactly one slot after the previous one. */
-function isContiguous(slots: PriceSlot[], from: number, to: number): boolean {
-  for (let i = from; i < to; i++) {
-    if (!isNextSlot(slots[i].startDate, slots[i + 1].startDate)) {
-      return false;
-    }
-  }
-  return true;
-}
-
-function isNextSlot(previous: string, next: string): boolean {
-  return new Date(next).getTime() === new Date(previous).getTime() + SLOT_MS;
 }

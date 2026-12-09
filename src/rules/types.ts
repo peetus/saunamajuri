@@ -37,8 +37,6 @@ export interface Span {
   firstStart: IsoDateString;
   /** Latest slot it may start at and still be covered. */
   lastStart: IsoDateString;
-  /** When a run beginning at `lastStart` finishes. */
-  endDate: IsoDateString;
   /** Average across the cheapest qualifying start. */
   cheapestPrice: number;
   /** Average across the dearest qualifying start. */
