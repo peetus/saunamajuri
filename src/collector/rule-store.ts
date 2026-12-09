@@ -1,6 +1,6 @@
-import { PutCommand, QueryCommand, type QueryCommandInput } from "@aws-sdk/lib-dynamodb";
-import { type PriceSlot, type Rule } from "../rules/types.js";
-import { type DynamoStoreDeps } from "./store.js";
+import { PutCommand } from "@aws-sdk/lib-dynamodb";
+import { type Rule } from "../rules/types.js";
+import { queryAll, type DynamoStoreDeps } from "./store.js";
 
 // Writes are signed by an IAM principal, which identifies the operator rather
 // than a user, so there is still nobody to derive a partition from. A
@@ -26,31 +26,6 @@ export interface RuleStore {
    * `RULE_LIMIT`. Replacing an existing rule is always allowed.
    */
   putRule(rule: Rule): Promise<void>;
-  /** `day` is a Finnish calendar day, `YYYY-MM-DD`, as `helsinkiDate` renders it. */
-  getPricesForDay(day: string): Promise<PriceSlot[]>;
-}
-
-/**
- * Runs a Query to exhaustion.
- *
- * A Query stops at a megabyte and hands back a cursor. Reading only the first
- * page returns a prefix of the answer with no error, which for rules means the
- * collector quietly alerting on a subset of them.
- */
-async function queryAll(
-  client: DynamoStoreDeps["client"],
-  input: QueryCommandInput,
-): Promise<Record<string, unknown>[]> {
-  const items: Record<string, unknown>[] = [];
-  let cursor: Record<string, unknown> | undefined;
-
-  do {
-    const result = await client.send(new QueryCommand({ ...input, ExclusiveStartKey: cursor }));
-    items.push(...(result.Items ?? []));
-    cursor = result.LastEvaluatedKey;
-  } while (cursor !== undefined);
-
-  return items;
 }
 
 export function createDynamoRuleStore({ client, tableName }: DynamoStoreDeps): RuleStore {
@@ -86,20 +61,6 @@ export function createDynamoRuleStore({ client, tableName }: DynamoStoreDeps): R
           Item: { pk: USER, sk: `RULE#${rule.id}`, rule },
         }),
       );
-    },
-
-    async getPricesForDay(day: string): Promise<PriceSlot[]> {
-      const items = await queryAll(client, {
-        TableName: tableName,
-        KeyConditionExpression: "pk = :pk",
-        ExpressionAttributeValues: { ":pk": `PRICE#${day}` },
-      });
-
-      // Mapped back to the domain shape so the key layout stays in this file.
-      return items.map((item) => ({
-        startDate: item.sk as string,
-        price: item.price as number,
-      }));
     },
   };
 }

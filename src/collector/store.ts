@@ -1,4 +1,9 @@
-import { BatchWriteCommand, QueryCommand, type DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+import {
+  BatchWriteCommand,
+  QueryCommand,
+  type DynamoDBDocumentClient,
+  type QueryCommandInput,
+} from "@aws-sdk/lib-dynamodb";
 import { type PriceSlot, type Rule, type StartRange } from "../rules/types.js";
 import { helsinkiDate } from "../time.js";
 
@@ -24,6 +29,11 @@ export interface PriceStore {
   putPrices(slots: PriceSlot[], now: Date): Promise<void>;
 }
 
+export interface PriceReader {
+  /** `day` is a Finnish calendar day, `YYYY-MM-DD`, as `helsinkiDate` renders it. */
+  getPricesForDay(day: string): Promise<PriceSlot[]>;
+}
+
 /** Remembers which spans have already been emailed about, per rule. */
 export interface NotificationLog {
   /**
@@ -45,7 +55,11 @@ export interface DynamoStoreDeps {
   delay?: (ms: number) => Promise<void>;
 }
 
-export function createDynamoPriceStore({ client, tableName, delay = sleep }: DynamoStoreDeps): PriceStore {
+export function createDynamoPriceStore({
+  client,
+  tableName,
+  delay = sleep,
+}: DynamoStoreDeps): PriceStore & PriceReader {
   return {
     async putPrices(slots: PriceSlot[], now: Date): Promise<void> {
       const ttl = Math.floor(now.getTime() / 1000) + PRICE_TTL_SECONDS;
@@ -60,7 +74,41 @@ export function createDynamoPriceStore({ client, tableName, delay = sleep }: Dyn
 
       await putItems(client, tableName, items, delay);
     },
+
+    async getPricesForDay(day: string): Promise<PriceSlot[]> {
+      const items = await queryAll(client, {
+        TableName: tableName,
+        KeyConditionExpression: "pk = :pk",
+        ExpressionAttributeValues: { ":pk": `PRICE#${day}` },
+      });
+
+      // Mapped back to the domain shape so the key layout stays in this file.
+      return items.map((item) => ({ startDate: item.sk as string, price: item.price as number }));
+    },
   };
+}
+
+/**
+ * Runs a Query to exhaustion.
+ *
+ * A Query stops at a megabyte and hands back a cursor. Reading only the first
+ * page returns a prefix of the answer with no error: for rules, alerting on a
+ * subset of them, and for markers, a duplicate email.
+ */
+export async function queryAll(
+  client: DynamoDBDocumentClient,
+  input: QueryCommandInput,
+): Promise<Record<string, unknown>[]> {
+  const items: Record<string, unknown>[] = [];
+  let cursor: Record<string, unknown> | undefined;
+
+  do {
+    const result = await client.send(new QueryCommand({ ...input, ExclusiveStartKey: cursor }));
+    items.push(...(result.Items ?? []));
+    cursor = result.LastEvaluatedKey;
+  } while (cursor !== undefined);
+
+  return items;
 }
 
 type WriteRequest = { PutRequest: { Item: Record<string, unknown> } };
@@ -117,18 +165,16 @@ function settingsOf(rule: Rule): string {
 export function createDynamoNotificationLog({ client, tableName, delay = sleep }: DynamoStoreDeps): NotificationLog {
   return {
     async notifiedSpans(rule: Rule): Promise<StartRange[]> {
-      const result = await client.send(
-        new QueryCommand({
-          TableName: tableName,
-          KeyConditionExpression: "pk = :pk",
-          ExpressionAttributeValues: { ":pk": `NOTIF#${rule.id}` },
-          // An eventually consistent read can miss a marker written moments ago,
-          // and the cost of missing one is a duplicate email.
-          ConsistentRead: true,
-        }),
-      );
+      const items = await queryAll(client, {
+        TableName: tableName,
+        KeyConditionExpression: "pk = :pk",
+        ExpressionAttributeValues: { ":pk": `NOTIF#${rule.id}` },
+        // An eventually consistent read can miss a marker written moments ago,
+        // and the cost of missing one is a duplicate email.
+        ConsistentRead: true,
+      });
 
-      return (result.Items ?? [])
+      return items
         .filter((item) => item.settings === settingsOf(rule))
         .map((item) => ({ firstStart: item.sk as string, lastStart: item.lastStart as string }));
     },

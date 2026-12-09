@@ -184,6 +184,20 @@ describe("createDynamoNotificationLog", () => {
     ).resolves.toEqual([]);
   });
 
+  it("follows the cursor across pages of markers", async () => {
+    const later: StartRange = { firstStart: "2026-09-22T02:00:00.000Z", lastStart: "2026-09-22T03:00:00.000Z" };
+    const { client, calls } = fakeClient([
+      { Items: [marker(SAUNA, SPAN)], LastEvaluatedKey: { pk: "NOTIF#sauna", sk: SPAN.firstStart } },
+      { Items: [marker(SAUNA, later)] },
+    ]);
+
+    await expect(createDynamoNotificationLog({ client, tableName: TABLE }).notifiedSpans(SAUNA)).resolves.toEqual([
+      SPAN,
+      later,
+    ]);
+    expect(calls).toHaveLength(2);
+  });
+
   // A stale read here sends the duplicate the markers exist to prevent.
   it("reads the rule's markers consistently", async () => {
     const { client, calls } = fakeClient([{}]);
@@ -233,5 +247,61 @@ describe("createDynamoNotificationLog", () => {
         },
       },
     ]);
+  });
+});
+
+describe("getPricesForDay", () => {
+  it("follows the cursor across pages", async () => {
+    const { client, calls } = fakeClient([
+      {
+        Items: [{ sk: "2026-09-22T00:00:00.000Z", price: 1 }],
+        LastEvaluatedKey: { pk: "PRICE#2026-09-22", sk: "2026-09-22T00:00:00.000Z" },
+      },
+      { Items: [{ sk: "2026-09-22T00:15:00.000Z", price: 2 }] },
+    ]);
+
+    await expect(createDynamoPriceStore({ client, tableName: TABLE }).getPricesForDay("2026-09-22")).resolves.toEqual([
+      { startDate: "2026-09-22T00:00:00.000Z", price: 1 },
+      { startDate: "2026-09-22T00:15:00.000Z", price: 2 },
+    ]);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("returns an empty list for a day with no stored prices", async () => {
+    const { client } = fakeClient([{}]);
+
+    await expect(createDynamoPriceStore({ client, tableName: TABLE }).getPricesForDay("2026-09-22")).resolves.toEqual(
+      [],
+    );
+  });
+
+  // The DynamoDB key layout must not escape this file: callers get PriceSlot.
+  it("maps items back to PriceSlot, not raw items", async () => {
+    const { client } = fakeClient([
+      { Items: [{ pk: "PRICE#2026-09-22", sk: "2026-09-22T00:00:00.000Z", price: 1.5, ttl: 123 }] },
+    ]);
+
+    await expect(createDynamoPriceStore({ client, tableName: TABLE }).getPricesForDay("2026-09-22")).resolves.toEqual([
+      { startDate: "2026-09-22T00:00:00.000Z", price: 1.5 },
+    ]);
+  });
+
+  it("queries the day's partition", async () => {
+    const { client, calls } = fakeClient([{}]);
+    await createDynamoPriceStore({ client, tableName: TABLE }).getPricesForDay("2026-09-22");
+
+    expect(calls[0]).toEqual({
+      TableName: TABLE,
+      KeyConditionExpression: "pk = :pk",
+      ExpressionAttributeValues: { ":pk": "PRICE#2026-09-22" },
+    });
+  });
+
+  // A Finnish day is one partition, so this is a keyed Query and never a Scan.
+  it("never issues a Scan", async () => {
+    const { client, calls } = fakeClient([{}]);
+    await createDynamoPriceStore({ client, tableName: TABLE }).getPricesForDay("2026-09-22");
+
+    expect(calls[0]).toHaveProperty("KeyConditionExpression");
   });
 });

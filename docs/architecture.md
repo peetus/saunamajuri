@@ -39,12 +39,13 @@ failed send is retried next hour rather than suppressed.
 
 ```
 Client ─▶ API Gateway HTTP API ─▶ API Lambda ─▶ Query / PutItem
-          {proxy+}, GET and PUT    routes.ts
+          GET /{proxy+}, open      routes.ts
+          PUT /rules, IAM-signed
 ```
 
-Routing is in code rather than per-route in the gateway. The handler is therefore a pure function of
-an event and a `RuleStore`, testable with no AWS in the loop, at the cost of per-route IAM and
-per-route metrics.
+Routing is in code, apart from the one gateway route that lets IAM sign writes (ADR 0004). The
+handler is therefore a pure function of an event, a `RuleStore` and a `PriceReader`, testable with
+no AWS in the loop, at the cost of per-route metrics.
 
 ## Failure modes
 

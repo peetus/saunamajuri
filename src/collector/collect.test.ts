@@ -18,12 +18,11 @@ function slots(price: number): PriceSlot[] {
   ];
 }
 
-/** The collector only reads rules, so the other two throw if they are reached. */
+/** The collector only reads rules, so a write throws if it is reached. */
 function ruleStore(rules: Rule[]): RuleStore {
   return {
     getRules: () => Promise.resolve(rules),
     putRule: () => Promise.reject(new Error("the collector must not write rules")),
-    getPricesForDay: () => Promise.reject(new Error("the collector must not read prices back")),
   };
 }
 

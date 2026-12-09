@@ -2,6 +2,7 @@ import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { describe, expect, it } from "vitest";
 import { createRouter, type Router } from "./routes.js";
 import { RULE_LIMIT, RuleLimitError, type RuleStore } from "../collector/rule-store.js";
+import { type PriceReader } from "../collector/store.js";
 import { type PriceSlot, type Rule } from "../rules/types.js";
 
 // 12:00Z on 22 September is 15:00 in Helsinki, so "today" is 2026-09-22 either
@@ -17,23 +18,31 @@ interface Recorded {
   daysQueried: string[];
 }
 
-function router(overrides: Partial<RuleStore> = {}, now: Date = NOW): { route: Router; recorded: Recorded } {
+function router(
+  overrides: Partial<RuleStore & PriceReader> = {},
+  now: Date = NOW,
+): { route: Router; recorded: Recorded } {
   const recorded: Recorded = { putRules: [], daysQueried: [] };
 
   const rules: RuleStore = {
-    getRules: () => Promise.resolve([SAUNA]),
-    putRule: (rule) => {
-      recorded.putRules.push(rule);
-      return Promise.resolve();
-    },
-    getPricesForDay: (day) => {
-      recorded.daysQueried.push(day);
-      return Promise.resolve(SLOTS);
-    },
-    ...overrides,
+    getRules: overrides.getRules ?? (() => Promise.resolve([SAUNA])),
+    putRule:
+      overrides.putRule ??
+      ((rule) => {
+        recorded.putRules.push(rule);
+        return Promise.resolve();
+      }),
+  };
+  const prices: PriceReader = {
+    getPricesForDay:
+      overrides.getPricesForDay ??
+      ((day) => {
+        recorded.daysQueried.push(day);
+        return Promise.resolve(SLOTS);
+      }),
   };
 
-  return { route: createRouter({ rules, now: () => now }), recorded };
+  return { route: createRouter({ rules, prices, now: () => now }), recorded };
 }
 
 function request(method: string, path: string, options: { body?: string; day?: string } = {}): APIGatewayProxyEventV2 {

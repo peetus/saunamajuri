@@ -1,5 +1,6 @@
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from "aws-lambda";
 import { RuleLimitError, type RuleStore } from "../collector/rule-store.js";
+import { type PriceReader } from "../collector/store.js";
 import { type Rule } from "../rules/types.js";
 import { helsinkiDate } from "../time.js";
 
@@ -8,6 +9,7 @@ export type Router = (event: APIGatewayProxyEventV2) => Promise<APIGatewayProxyS
 
 export interface RouterDeps {
   rules: RuleStore;
+  prices: PriceReader;
   now: () => Date;
 }
 
@@ -70,7 +72,7 @@ function parseRule(body: string): Rule | string {
   return { id, durationMinutes, maxAveragePrice, minLeadTimeMinutes };
 }
 
-export function createRouter({ rules, now }: RouterDeps): Router {
+export function createRouter({ rules, prices, now }: RouterDeps): Router {
   return async function route(event: APIGatewayProxyEventV2): Promise<APIGatewayProxyStructuredResultV2> {
     const key = `${event.requestContext.http.method} ${event.rawPath}`;
 
@@ -81,7 +83,7 @@ export function createRouter({ rules, now }: RouterDeps): Router {
         return json(400, { error: "day must be YYYY-MM-DD" });
       }
       const day = requested === undefined || requested === "" ? helsinkiDate(now()) : requested;
-      return json(200, { day, prices: await rules.getPricesForDay(day) });
+      return json(200, { day, prices: await prices.getPricesForDay(day) });
     }
 
     if (key === "GET /rules") {
