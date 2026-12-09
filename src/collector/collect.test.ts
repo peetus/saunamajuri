@@ -208,10 +208,16 @@ describe("createCollector", () => {
     expect(logged.some((line) => line.includes("no rules configured"))).toBe(true);
   });
 
-  it("handles an empty feed without alerting", async () => {
-    const { collect } = harness({ prices: [] });
+  it.each([
+    ["empty", []],
+    ["ending before now", [{ startDate: "2026-09-20T23:45:00.000Z", price: 1 }]],
+    ["ending exactly at now", [{ startDate: NOW.toISOString(), price: 1 }]],
+  ])("fails a run whose feed is %s, storing and sending nothing", async (_case, prices) => {
+    const { collect, stored, sent } = harness({ prices });
 
-    expect(await collect()).toEqual({ stored: 0, alerted: [] });
+    await expect(collect()).rejects.toThrow("no slot after now");
+    expect(stored).toEqual([]);
+    expect(sent).toEqual([]);
   });
 
   it("does not mark a span as notified when the send fails", async () => {

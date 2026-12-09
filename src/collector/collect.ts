@@ -28,6 +28,15 @@ export function createCollector({ fetchPrices, store, notifications, notifier, r
   return async function collect(): Promise<CollectorResult> {
     const slots = await fetchPrices();
     const runAt = now();
+
+    // A feed with nothing after now can never produce an alert, so the run would
+    // look like a quiet night. An empty one is the extreme case. Failing makes it
+    // an error, which the next run retries.
+    const last = slots.at(-1);
+    if (last === undefined || new Date(last.startDate) <= runAt) {
+      throw new Error("price feed has no slot after now");
+    }
+
     await store.putPrices(slots, runAt);
 
     const alerted: string[] = [];
