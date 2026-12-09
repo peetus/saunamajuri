@@ -72,7 +72,7 @@ restore from a copy. Do the same before a commit message asserts it.
 
 **If every spec fails at once, look at the harness before the code.** Vitest started from the
 agent's Git Bash here has failed every file with `Cannot read properties of undefined (reading
-'config')`, while the same suite passed from PowerShell and from the pre-commit hook. Run it from
+'config')`, while the same suite passed from PowerShell and from the git hooks. Run it from
 another shell before believing a uniform failure.
 
 ## Where this repo's suite has failed

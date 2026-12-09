@@ -31,9 +31,10 @@ its own, not merely at the end.
 
 ### The pre-commit hook does not check this
 
-`.githooks/pre-commit` runs `npm run check` against the **working tree**. While you commit subsets
-of a fully-changed tree, the working tree holds the final state, so the hook passes every time and
-proves nothing about any individual commit. **Verification is a separate step and it is not
+`.githooks/pre-commit` runs the static checks, and no tests, against the **working tree**. While
+you commit subsets of a fully-changed tree, the working tree holds the final state, so the hook
+passes every time and proves nothing about any individual commit. The pre-push hook tests only the
+tip. **Verification is a separate step and it is not
 optional.**
 
 **This loop destroys uncommitted work.** `git checkout --force` discards changes

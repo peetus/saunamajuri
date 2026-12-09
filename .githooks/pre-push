@@ -1,6 +1,7 @@
 #!/bin/sh
 # Refuses to push commits whose content or messages contain a real identifier
-# belonging to this deployment.
+# belonging to this deployment, then runs the tests, which the pre-commit hook
+# leaves out.
 #
 # Configured by the "prepare" script in package.json, which points
 # core.hooksPath at this directory on npm install.
@@ -131,13 +132,14 @@ fi
 PATTERNS=$(mktemp) || exit 1
 trap 'rm -f "$PATTERNS"' EXIT HUP INT TERM
 cat "$CACHE" "$EXTRA" 2>/dev/null | grep -v '^[[:space:]]*#' | sed '/^$/d' | sort -u >"$PATTERNS"
-[ -s "$PATTERNS" ] || exit 0
 
 # stdin: <local ref> <local sha> <remote ref> <remote sha>, one line per ref.
 ZERO=0000000000000000000000000000000000000000
 status=0
+pushed=""
 while read -r _local_ref local_sha _remote_ref remote_sha; do
   [ "$local_sha" = "$ZERO" ] && continue
+  pushed="$pushed $local_sha"
   # A remote tip this clone has not fetched - after an edit in the web UI, say -
   # cannot bound a range, so the whole history is scanned as for a new branch.
   if [ "$remote_sha" = "$ZERO" ] || ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
@@ -172,5 +174,37 @@ done
   echo "To push anyway, deliberately: git push --no-verify" >&2
   exit 1
 }
+
+# The tests come after the scan because they are the slow part. They run on the
+# working tree, so the tree has to be exactly what is pushed.
+[ -n "$pushed" ] || exit 0
+
+head=$(git rev-parse HEAD)
+for sha in $pushed; do
+  if [ "$sha" != "$head" ]; then
+    echo "pre-push: $sha is not checked out, so the tests cannot run on it." >&2
+    echo "Check it out and push again, or deliberately: git push --no-verify" >&2
+    exit 1
+  fi
+done
+if [ -n "$(git status --porcelain)" ]; then
+  echo "pre-push: uncommitted changes would be tested in place of the commit." >&2
+  echo "Commit or stash them and push again, or deliberately: git push --no-verify" >&2
+  exit 1
+fi
+
+if ! command -v npm >/dev/null 2>&1; then
+  echo "pre-push: npm is not on PATH, cannot run the tests." >&2
+  echo "Open a shell where node is available, or push with --no-verify." >&2
+  exit 1
+fi
+
+echo "pre-push: running npm test ..."
+if ! npm test </dev/null; then
+  echo "" >&2
+  echo "pre-push: tests failed, push aborted." >&2
+  echo "Fix them, or push anyway, deliberately: git push --no-verify" >&2
+  exit 1
+fi
 
 exit 0

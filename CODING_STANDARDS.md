@@ -132,9 +132,10 @@ make two identifiers equal, and see which tests still pass.
 npm run check   # build, lint, format:check, test
 ```
 
-This runs automatically before every commit. `npm install` sets
+The static half, `npm run check:static`, runs automatically before every
+commit, and the tests before every push. `npm install` sets
 `core.hooksPath` to `.githooks/` via the `prepare` script, and
-`.githooks/pre-commit` aborts the commit if any check fails — no hook manager,
+`.githooks/pre-commit` aborts the commit if a static check fails — no hook manager,
 no extra dependency. Bypass deliberately with `git commit --no-verify`.
 
 | Command                | Enforces                                   |

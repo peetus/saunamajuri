@@ -35,8 +35,8 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
-      # The same check the pre-commit hook runs. CI repeats it because the hook
-      # is local and --no-verify skips it.
+      # What the local hooks split between commit and push. CI repeats it because
+      # the hooks are local and --no-verify skips them.
       - run: npm run check
 
   deploy:

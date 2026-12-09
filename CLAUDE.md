@@ -15,6 +15,9 @@ reads every diff and commits it themselves.
   the reply, for anything but a one-line change. It is there to be read, edited
   and disagreed with before it becomes history — not shown afterwards. A message
   produced at commit time has already skipped the review it exists for.
+- **Run the tests before handing over a code change.** The pre-commit hook
+  checks types, lint and formatting only. Run `npm run mutate` as well when
+  `src/rules/` or `src/time.ts` changed, and read any new survivor.
 - **Unpushed history may be rewritten. Pushed history is final.** Fold a
   correction into the unpushed commit that introduced it rather than adding a
   follow-up, as the `git-workflow` skill describes. `main` refuses force pushes,
@@ -42,7 +45,8 @@ Reviewed in PR-sized chunks, which here means one session's work.
 
 | When                | What                                                            |
 | ------------------- | --------------------------------------------------------------- |
-| Every commit        | `npm run check`, run automatically by `.githooks/pre-commit`    |
+| Every commit        | `npm run check:static`, run by `.githooks/pre-commit`           |
+| Every push          | `npm test`, run by `.githooks/pre-push`                         |
 | End of each session | `/code-review high` over that session's diff, before the commit |
 
 Not per commit. The hook already gates every commit deterministically, and a deep

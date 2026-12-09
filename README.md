@@ -240,8 +240,8 @@ npm run check     # build, lint, format check and the full test suite
 npm test
 ```
 
-`npm run check` also runs automatically before every commit, via a hook installed
-by `npm ci`.
+`npm run check:static`, everything but the tests, runs automatically before
+every commit, via a hook installed by `npm ci`. The tests run before every push.
 
 The same wiring installs a `pre-push` hook that refuses to push a commit whose
 content or message contains a real identifier of a live deployment - the account

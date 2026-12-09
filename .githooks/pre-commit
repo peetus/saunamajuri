@@ -1,5 +1,9 @@
 #!/bin/sh
-# Runs the full check before every commit: types, lint, formatting, tests.
+# Runs the static checks before every commit: types, lint, formatting.
+#
+# Not the tests, which would otherwise run on every fixup commit of a session,
+# where they catch least, and which grow with the suite. The pre-push hook runs
+# them, and CI runs them again before a deploy.
 #
 # Configured by the "prepare" script in package.json, which points
 # core.hooksPath at this directory on npm install. No hook manager needed.
@@ -12,9 +16,9 @@ if ! command -v npm >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "pre-commit: running npm run check ..."
+echo "pre-commit: running npm run check:static ..."
 
-if ! npm run check; then
+if ! npm run check:static; then
   echo "" >&2
   echo "pre-commit: check failed, commit aborted." >&2
   echo "Fix the above, or bypass deliberately with: git commit --no-verify" >&2
