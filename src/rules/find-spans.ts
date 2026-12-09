@@ -48,7 +48,11 @@ function qualifyingStarts(candidates: PriceSlot[], needed: number, ceiling: numb
     }
 
     const start = i - needed + 1;
-    const averagePrice = sum / needed;
+    // Rounded because the sliding sum drifts: flat 0.1 prices average
+    // 0.10000000000000002 after one slide, which is over a 0.1 ceiling. The feed
+    // quotes thousandths of a cent, so a real difference across even a day-long
+    // run is around 1e-5, while the drift is around 1e-14.
+    const averagePrice = Math.round((sum / needed) * 1e6) / 1e6;
     // Finite rather than merely a number: NaN compares false against every
     // ceiling, so an unvalidated NaN would pass this test rather than fail it.
     if (!Number.isFinite(averagePrice) || averagePrice > ceiling) {

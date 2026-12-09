@@ -82,6 +82,21 @@ describe("findQualifyingSpans", () => {
     expect(findQualifyingSpans(slots(5, 5), rule(), NOW)).toHaveLength(1);
   });
 
+  it("keeps every start of a flat run exactly at the ceiling", () => {
+    const spans = findQualifyingSpans(slots(0.1, 0.1, 0.1, 0.1, 0.1), rule({ maxAveragePrice: 0.1 }), NOW);
+
+    expect(spans).toHaveLength(1);
+    expect(spans[0].lastStart).toBe(at(3));
+    expect(spans[0].cheapestPrice).toBe(spans[0].dearestPrice);
+  });
+
+  it("includes a run at the ceiling after a dearer slot has left the sum", () => {
+    // Exactly 5 by hand, 5.000000000000001 by add-then-subtract.
+    const spans = findQualifyingSpans(slots(12.345, 0.133, 9.867), rule(), NOW);
+
+    expect(spans.map((s) => s.firstStart)).toEqual([at(1)]);
+  });
+
   it("excludes a run a hair over the ceiling", () => {
     expect(findQualifyingSpans(slots(5, 5.01), rule(), NOW)).toEqual([]);
   });
