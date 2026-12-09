@@ -44,3 +44,6 @@ export interface Span {
   /** Average across the dearest qualifying start. */
   dearestPrice: number;
 }
+
+/** The starts a span offers, which is all an alert needs remembering by. */
+export type StartRange = Pick<Span, "firstStart" | "lastStart">;

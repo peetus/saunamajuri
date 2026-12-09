@@ -255,7 +255,6 @@ exports[`matches the approved infrastructure snapshot 1`] = `
             {
               "Action": [
                 "dynamodb:BatchWriteItem",
-                "dynamodb:PutItem",
                 "dynamodb:Query",
               ],
               "Effect": "Allow",

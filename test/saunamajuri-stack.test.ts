@@ -212,11 +212,7 @@ function actionsFor(role: string, prefix: string): string[] {
 // assertion would pass while one role held the other's permissions, which is
 // the failure least privilege exists to prevent.
 it("grants the collector only the DynamoDB actions it uses", () => {
-  expect(actionsFor("Collector", "dynamodb:")).toEqual([
-    "dynamodb:BatchWriteItem",
-    "dynamodb:PutItem",
-    "dynamodb:Query",
-  ]);
+  expect(actionsFor("Collector", "dynamodb:")).toEqual(["dynamodb:BatchWriteItem", "dynamodb:Query"]);
 });
 
 // The API never writes price slots, so BatchWriteItem must not appear here.

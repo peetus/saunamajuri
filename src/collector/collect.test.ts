@@ -73,14 +73,14 @@ function harness(options: Options = {}): Harness {
   };
 
   const notifications: NotificationLog = {
-    notifiedSpans: (ruleId) =>
-      fail("lookup") ?? Promise.resolve((options.notified ?? []).includes(ruleId) ? [wholeDay] : []),
-    markNotified: (ruleId, span) => {
+    notifiedSpans: (rule) =>
+      fail("lookup") ?? Promise.resolve((options.notified ?? []).includes(rule.id) ? [wholeDay] : []),
+    markNotified: (alerts) => {
       const failed = fail("mark");
       if (failed !== null) {
         return failed;
       }
-      marked.push(`${ruleId}@${span.firstStart}`);
+      marked.push(...alerts.map(({ rule, span }) => `${rule.id}@${span.firstStart}`));
       return Promise.resolve();
     },
   };

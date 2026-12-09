@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { type DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
 import { createDynamoNotificationLog, createDynamoPriceStore } from "./store.js";
-import { type PriceSlot, type Span } from "../rules/types.js";
+import { type PriceSlot, type Rule, type StartRange } from "../rules/types.js";
 
 const NOW = new Date("2026-09-21T00:00:00.000Z");
 const TABLE = "prices";
@@ -141,47 +141,53 @@ describe("createDynamoPriceStore", () => {
 });
 
 describe("createDynamoNotificationLog", () => {
-  const SPAN: Span = {
-    firstStart: "2026-09-21T22:00:00.000Z",
-    lastStart: "2026-09-21T23:00:00.000Z",
-    endDate: "2026-09-22T01:00:00.000Z",
-    cheapestPrice: 1.5,
-    dearestPrice: 2.5,
-  };
+  const SAUNA: Rule = { id: "sauna", durationMinutes: 120, maxAveragePrice: 3, minLeadTimeMinutes: 60 };
+  const LAUNDRY: Rule = { id: "laundry", durationMinutes: 90, maxAveragePrice: 2, minLeadTimeMinutes: 0 };
+  const SPAN: StartRange = { firstStart: "2026-09-21T22:00:00.000Z", lastStart: "2026-09-21T23:00:00.000Z" };
+
+  /** A stored marker as `markNotified` writes it, for `rule` as given. */
+  function marker(rule: Rule, span: StartRange): Record<string, unknown> {
+    return {
+      pk: `NOTIF#${rule.id}`,
+      sk: span.firstStart,
+      lastStart: span.lastStart,
+      settings: `${String(rule.durationMinutes)}/${String(rule.maxAveragePrice)}/${String(rule.minLeadTimeMinutes)}`,
+      ttl: Math.floor(NOW.getTime() / 1000) + 7 * 24 * 60 * 60,
+    };
+  }
 
   it("reports no spans when nothing has been sent", async () => {
     const { client } = fakeClient([{}]);
 
-    await expect(createDynamoNotificationLog({ client, tableName: TABLE }).notifiedSpans("sauna")).resolves.toEqual([]);
+    await expect(createDynamoNotificationLog({ client, tableName: TABLE }).notifiedSpans(SAUNA)).resolves.toEqual([]);
   });
 
   // The caller compares the range of starts, so the last start matters as much
   // as the first. Returning only the key would leave every range without an end.
-  it("returns each stored span whole, not just its key", async () => {
-    const { client } = fakeClient([
-      {
-        Items: [
-          {
-            pk: "NOTIF#sauna",
-            sk: SPAN.firstStart,
-            lastStart: SPAN.lastStart,
-            endDate: SPAN.endDate,
-            cheapestPrice: 1.5,
-            dearestPrice: 2.5,
-          },
-        ],
-      },
-    ]);
+  it("returns each stored range whole, not just its key", async () => {
+    const { client } = fakeClient([{ Items: [marker(SAUNA, SPAN)] }]);
 
-    await expect(createDynamoNotificationLog({ client, tableName: TABLE }).notifiedSpans("sauna")).resolves.toEqual([
+    await expect(createDynamoNotificationLog({ client, tableName: TABLE }).notifiedSpans(SAUNA)).resolves.toEqual([
       SPAN,
     ]);
+  });
+
+  it.each([
+    ["a raised ceiling", { maxAveragePrice: 4 }],
+    ["a shorter run", { durationMinutes: 60 }],
+    ["a shorter lead time", { minLeadTimeMinutes: 0 }],
+  ])("ignores a marker made before %s", async (_case, edit) => {
+    const { client } = fakeClient([{ Items: [marker(SAUNA, SPAN)] }]);
+
+    await expect(
+      createDynamoNotificationLog({ client, tableName: TABLE }).notifiedSpans({ ...SAUNA, ...edit }),
+    ).resolves.toEqual([]);
   });
 
   // A stale read here sends the duplicate the markers exist to prevent.
   it("reads the rule's markers consistently", async () => {
     const { client, calls } = fakeClient([{}]);
-    await createDynamoNotificationLog({ client, tableName: TABLE }).notifiedSpans("sauna");
+    await createDynamoNotificationLog({ client, tableName: TABLE }).notifiedSpans(SAUNA);
 
     expect(calls[0]).toEqual({
       TableName: TABLE,
@@ -197,29 +203,35 @@ describe("createDynamoNotificationLog", () => {
     const { client, calls } = fakeClient([{}, {}]);
     const log = createDynamoNotificationLog({ client, tableName: TABLE });
 
-    await log.notifiedSpans("sauna");
-    await log.notifiedSpans("laundry");
+    await log.notifiedSpans(SAUNA);
+    await log.notifiedSpans(LAUNDRY);
 
     expect(
       calls.map((input) => (input as { ExpressionAttributeValues: Record<string, string> }).ExpressionAttributeValues),
     ).toEqual([{ ":pk": "NOTIF#sauna" }, { ":pk": "NOTIF#laundry" }]);
   });
 
-  it("writes a marker with its end time and a seven-day TTL from the injected clock", async () => {
+  it("writes every marker of a run in one batch, with a seven-day TTL from the injected clock", async () => {
     const { client, calls } = fakeClient();
-    await createDynamoNotificationLog({ client, tableName: TABLE }).markNotified("sauna", SPAN, NOW);
+    const later: StartRange = { firstStart: "2026-09-22T02:00:00.000Z", lastStart: "2026-09-22T03:00:00.000Z" };
 
-    expect(calls[0]).toEqual({
-      TableName: TABLE,
-      Item: {
-        pk: "NOTIF#sauna",
-        sk: SPAN.firstStart,
-        lastStart: SPAN.lastStart,
-        endDate: SPAN.endDate,
-        cheapestPrice: 1.5,
-        dearestPrice: 2.5,
-        ttl: Math.floor(NOW.getTime() / 1000) + 7 * 24 * 60 * 60,
+    await createDynamoNotificationLog({ client, tableName: TABLE, delay: noDelay }).markNotified(
+      [
+        { rule: SAUNA, span: SPAN },
+        { rule: SAUNA, span: later },
+        { rule: LAUNDRY, span: SPAN },
+      ],
+      NOW,
+    );
+
+    expect(calls).toEqual([
+      {
+        RequestItems: {
+          [TABLE]: [marker(SAUNA, SPAN), marker(SAUNA, later), marker(LAUNDRY, SPAN)].map((Item) => ({
+            PutRequest: { Item },
+          })),
+        },
       },
-    });
+    ]);
   });
 });

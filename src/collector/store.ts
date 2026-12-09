@@ -1,12 +1,12 @@
-import { BatchWriteCommand, PutCommand, QueryCommand, type DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
-import { type PriceSlot, type Span } from "../rules/types.js";
+import { BatchWriteCommand, QueryCommand, type DynamoDBDocumentClient } from "@aws-sdk/lib-dynamodb";
+import { type PriceSlot, type Rule, type StartRange } from "../rules/types.js";
 import { helsinkiDate } from "../time.js";
 
 // Price slots are worthless once they are in the past, and TTL keeps the table
 // permanently inside the 25 GB always-free tier without a cleanup job.
 const PRICE_TTL_SECONDS = 30 * 24 * 60 * 60;
 
-// The feed never looks more than ~34 hours ahead, so a week is ample margin.
+// The feed never looks more than a day and a half ahead, so a week is ample margin.
 const NOTIFICATION_TTL_SECONDS = 7 * 24 * 60 * 60;
 
 // DynamoDB rejects BatchWriteItem requests carrying more than 25 items.
@@ -26,10 +26,16 @@ export interface PriceStore {
 
 /** Remembers which spans have already been emailed about, per rule. */
 export interface NotificationLog {
-  /** Spans this rule has already alerted on, within the markers' lifetime. */
-  notifiedSpans(ruleId: string): Promise<Span[]>;
-  /** Records that an alert went out, with the span it covered. */
-  markNotified(ruleId: string, span: Span, now: Date): Promise<void>;
+  /**
+   * The starts this rule has already alerted on, within the markers' lifetime.
+   *
+   * Only markers made under the rule's current settings. An edited rule finds
+   * different spans, and a marker from before the edit would otherwise hide
+   * starts that were never reported.
+   */
+  notifiedSpans(rule: Rule): Promise<StartRange[]>;
+  /** Records that alerts went out, one marker per span. */
+  markNotified(alerts: { rule: Rule; span: StartRange }[], now: Date): Promise<void>;
 }
 
 export interface DynamoStoreDeps {
@@ -43,28 +49,34 @@ export function createDynamoPriceStore({ client, tableName, delay = sleep }: Dyn
   return {
     async putPrices(slots: PriceSlot[], now: Date): Promise<void> {
       const ttl = Math.floor(now.getTime() / 1000) + PRICE_TTL_SECONDS;
+      const items = slots.map((slot) => ({
+        // The Finnish calendar day, not the UTC one, so "today's prices" is a
+        // single query for the only users this serves.
+        pk: `PRICE#${helsinkiDate(new Date(slot.startDate))}`,
+        sk: slot.startDate,
+        price: slot.price,
+        ttl,
+      }));
 
-      for (let i = 0; i < slots.length; i += MAX_BATCH_ITEMS) {
-        const requests = slots.slice(i, i + MAX_BATCH_ITEMS).map((slot) => ({
-          PutRequest: {
-            Item: {
-              // The Finnish calendar day, not the UTC one, so "today's prices"
-              // is a single query for the only users this serves.
-              pk: `PRICE#${helsinkiDate(new Date(slot.startDate))}`,
-              sk: slot.startDate,
-              price: slot.price,
-              ttl,
-            },
-          },
-        }));
-
-        await writeBatch(client, tableName, requests, delay);
-      }
+      await putItems(client, tableName, items, delay);
     },
   };
 }
 
 type WriteRequest = { PutRequest: { Item: Record<string, unknown> } };
+
+/** Writes `items` in batches of 25, the most one BatchWriteItem accepts. */
+async function putItems(
+  client: DynamoDBDocumentClient,
+  tableName: string,
+  items: Record<string, unknown>[],
+  delay: (ms: number) => Promise<void>,
+): Promise<void> {
+  for (let i = 0; i < items.length; i += MAX_BATCH_ITEMS) {
+    const requests = items.slice(i, i + MAX_BATCH_ITEMS).map((Item) => ({ PutRequest: { Item } }));
+    await writeBatch(client, tableName, requests, delay);
+  }
+}
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -97,44 +109,43 @@ async function writeBatch(
   );
 }
 
-export function createDynamoNotificationLog({ client, tableName }: DynamoStoreDeps): NotificationLog {
+/** The settings that decide a rule's spans, so a marker records which version of the rule made it. */
+function settingsOf(rule: Rule): string {
+  return [rule.durationMinutes, rule.maxAveragePrice, rule.minLeadTimeMinutes].join("/");
+}
+
+export function createDynamoNotificationLog({ client, tableName, delay = sleep }: DynamoStoreDeps): NotificationLog {
   return {
-    async notifiedSpans(ruleId: string): Promise<Span[]> {
+    async notifiedSpans(rule: Rule): Promise<StartRange[]> {
       const result = await client.send(
         new QueryCommand({
           TableName: tableName,
           KeyConditionExpression: "pk = :pk",
-          ExpressionAttributeValues: { ":pk": `NOTIF#${ruleId}` },
+          ExpressionAttributeValues: { ":pk": `NOTIF#${rule.id}` },
           // An eventually consistent read can miss a marker written moments ago,
           // and the cost of missing one is a duplicate email.
           ConsistentRead: true,
         }),
       );
 
-      return (result.Items ?? []).map((item) => ({
-        firstStart: item.sk as string,
-        lastStart: item.lastStart as string,
-        endDate: item.endDate as string,
-        cheapestPrice: item.cheapestPrice as number,
-        dearestPrice: item.dearestPrice as number,
-      }));
+      return (result.Items ?? [])
+        .filter((item) => item.settings === settingsOf(rule))
+        .map((item) => ({ firstStart: item.sk as string, lastStart: item.lastStart as string }));
     },
 
-    async markNotified(ruleId: string, span: Span, now: Date): Promise<void> {
-      await client.send(
-        new PutCommand({
-          TableName: tableName,
-          Item: {
-            pk: `NOTIF#${ruleId}`,
-            sk: span.firstStart,
-            lastStart: span.lastStart,
-            endDate: span.endDate,
-            cheapestPrice: span.cheapestPrice,
-            dearestPrice: span.dearestPrice,
-            ttl: Math.floor(now.getTime() / 1000) + NOTIFICATION_TTL_SECONDS,
-          },
-        }),
-      );
+    async markNotified(alerts: { rule: Rule; span: StartRange }[], now: Date): Promise<void> {
+      const ttl = Math.floor(now.getTime() / 1000) + NOTIFICATION_TTL_SECONDS;
+      // One batch rejects a repeated key, and there is none: a rule's spans never
+      // share a first start.
+      const items = alerts.map(({ rule, span }) => ({
+        pk: `NOTIF#${rule.id}`,
+        sk: span.firstStart,
+        lastStart: span.lastStart,
+        settings: settingsOf(rule),
+        ttl,
+      }));
+
+      await putItems(client, tableName, items, delay);
     },
   };
 }

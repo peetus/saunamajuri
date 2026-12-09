@@ -204,6 +204,18 @@ describe("the collector, wired to its real collaborators", () => {
     expect(published).toHaveLength(1);
   });
 
+  // The new span still overlaps the old marker's starts, so without telling the
+  // rule's versions apart the starts the raised ceiling admits are never sent.
+  it("reports the starts a raised ceiling newly admits", async () => {
+    await build(table, published)();
+    await seed(table, [{ ...SAUNA, maxAveragePrice: 10 }]);
+    const second = await build(table, published, new Date("2026-09-21T13:00:00.000Z"))();
+
+    expect(second.alerted).toEqual(["sauna"]);
+    expect(published).toHaveLength(2);
+    expect(published[1].Message).toContain("your limit is 10");
+  });
+
   it("stays quiet across every run of an afternoon", async () => {
     for (const hour of ["12:00", "13:00", "14:00", "15:00", "16:00", "17:00"]) {
       await build(table, published, new Date(`2026-09-21T${hour}:00.000Z`))();

@@ -67,10 +67,10 @@ export class SaunamajuriStack extends cdk.Stack {
       environment: { TABLE_NAME: table.tableName, TOPIC_ARN: alerts.topicArn },
     });
 
-    // BatchWriteItem for the price slots, Query and PutItem for the markers.
+    // BatchWriteItem for price slots and markers alike, Query to read markers.
     collector.addToRolePolicy(
       new iam.PolicyStatement({
-        actions: ["dynamodb:BatchWriteItem", "dynamodb:PutItem", "dynamodb:Query"],
+        actions: ["dynamodb:BatchWriteItem", "dynamodb:Query"],
         resources: [table.tableArn],
       }),
     );

@@ -51,6 +51,11 @@ span for as long as any of its starts is still ahead of the cutoff. Starts that 
 prices add to a trough are not reported while it is suppressed, and once its reported starts have
 all passed, they are alerted on once, as the new information they are.
 
+That reasoning holds only while the rule is unchanged, so a marker also records the rule's
+duration, ceiling and lead time, and only markers made under the current ones count. An edited rule
+finds different spans. A raised ceiling can admit starts ahead of a reported span, and the new span
+would overlap the old marker and go unsent though those starts had never been offered.
+
 The marker is written after the notification is sent, not before. Writing first would lose an alert
 whenever the send failed, because the marker would suppress the retry. Writing after can duplicate
 an email if the write fails, and a duplicate is an annoyance where a missing alert defeats the

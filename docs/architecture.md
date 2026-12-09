@@ -28,7 +28,7 @@ EventBridge  ─▶  Collector Lambda
                     ├─▶ Query NOTIF#<rule>, skip spans that overlap (rules/overlap.ts)
                     │
                     ├─▶ Publish once, covering every rule        (notify.ts)
-                    └─▶ PutItem NOTIF#<rule> per rule reported
+                    └─▶ BatchWriteItem NOTIF#<rule>, one per span reported
 ```
 
 The order matters in two places. Prices are stored **before** any alert is sent, so an alert can

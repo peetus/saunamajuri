@@ -39,7 +39,6 @@ export function createCollector({ fetchPrices, store, notifications, notifier, r
 
     await store.putPrices(slots, runAt);
 
-    const alerted: string[] = [];
     const configured = await rules.getRules();
 
     // Worth its own line because the alternative is indistinguishable from a
@@ -52,30 +51,28 @@ export function createCollector({ fetchPrices, store, notifications, notifier, r
     const pending: Alert[] = [];
 
     for (const rule of configured) {
+      const spans = findQualifyingSpans(slots, rule, runAt);
+      if (spans.length === 0) {
+        continue;
+      }
+
       // By shared starts, not by first start: the lead-time cutoff advances
       // every run, so the same trough is reported one slot later each hour.
-      const alreadySent = await notifications.notifiedSpans(rule.id);
-
-      for (const span of findQualifyingSpans(slots, rule, runAt)) {
-        if (alreadySent.some((sent) => overlaps(sent, span))) {
-          continue;
+      const alreadySent = await notifications.notifiedSpans(rule);
+      for (const span of spans) {
+        if (!alreadySent.some((sent) => overlaps(sent, span))) {
+          pending.push({ rule, span });
         }
-        pending.push({ rule, span });
       }
     }
 
     if (pending.length > 0) {
       await notifier.sendAlerts(pending);
-
       // After the send, so a failed send retries next run rather than going silent.
-      for (const { rule, span } of pending) {
-        await notifications.markNotified(rule.id, span, runAt);
-        if (!alerted.includes(rule.id)) {
-          alerted.push(rule.id);
-        }
-      }
+      await notifications.markNotified(pending, runAt);
     }
 
+    const alerted = [...new Set(pending.map(({ rule }) => rule.id))];
     console.log(JSON.stringify({ msg: "collected prices", slots: slots.length, alerted }));
     return { stored: slots.length, alerted };
   };
