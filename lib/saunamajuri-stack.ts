@@ -28,6 +28,13 @@ export class SaunamajuriStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: SaunamajuriStackProps) {
     super(scope, id, props);
 
+    // Checked here rather than trusted, because the prefix is typed by hand for a
+    // deploy from a laptop. One carrying names but not the numeric ids still
+    // deploys, and accepts a token from whoever next registers those names.
+    if (!/^repo:[^:@*/]+@\d+\/[^:@*/]+@\d+$/.test(props.githubSubjectPrefix)) {
+      throw new Error("githubSubjectPrefix must be repo:<owner>@<owner id>/<repo>@<repo id>");
+    }
+
     // pk/sk are generic because one table holds several item types: price
     // slots, user rules and sent-notification markers.
     const table = new dynamodb.TableV2(this, "Table", {
@@ -41,10 +48,12 @@ export class SaunamajuriStack extends cdk.Stack {
     // Declared explicitly rather than left to Lambda so retention is set from
     // the start and cdk destroy takes the logs with it. Lambda's own log group
     // would default to never expiring and outlive the function.
-    const collectorLogs = new logs.LogGroup(this, "CollectorLogs", {
-      retention: logs.RetentionDays.ONE_WEEK,
-      removalPolicy: cdk.RemovalPolicy.DESTROY,
-    });
+    const weekOfLogs = (logGroupId: string): logs.LogGroup =>
+      new logs.LogGroup(this, logGroupId, {
+        retention: logs.RetentionDays.ONE_WEEK,
+        removalPolicy: cdk.RemovalPolicy.DESTROY,
+      });
+    const collectorLogs = weekOfLogs("CollectorLogs");
 
     // SNS rather than SES: no domain verification, no sandbox exit.
     const alerts = new sns.Topic(this, "Alerts", { displayName: "Saunamajuri alerts" });
@@ -52,7 +61,6 @@ export class SaunamajuriStack extends cdk.Stack {
 
     const collector = new NodejsFunction(this, "Collector", {
       entry: "src/collector/handler.ts",
-      handler: "handler",
       runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.seconds(30),
       // The schedule invokes asynchronously, and Lambda would retry a failed run
@@ -85,14 +93,10 @@ export class SaunamajuriStack extends cdk.Stack {
       targets: [new targets.LambdaFunction(collector)],
     });
 
-    const apiLogs = new logs.LogGroup(this, "ApiLogs", {
-      retention: logs.RetentionDays.ONE_WEEK,
-      removalPolicy: cdk.RemovalPolicy.DESTROY,
-    });
+    const apiLogs = weekOfLogs("ApiLogs");
 
     const api = new NodejsFunction(this, "Api", {
       entry: "src/api/handler.ts",
-      handler: "handler",
       runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.seconds(10),
       logGroup: apiLogs,

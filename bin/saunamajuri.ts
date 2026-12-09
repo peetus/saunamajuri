@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import * as cdk from "aws-cdk-lib/core";
-import { SaunamajuriStack } from "../lib/saunamajuri-stack";
+import * as cdk from "aws-cdk-lib";
+import { SaunamajuriStack } from "../lib/saunamajuri-stack.js";
 
 const app = new cdk.App();
 
