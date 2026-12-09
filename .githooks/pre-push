@@ -6,11 +6,11 @@
 # Configured by the "prepare" script in package.json, which points
 # core.hooksPath at this directory on npm install.
 #
-# The values are derived from the environment on each run rather than listed in
-# this file, for two reasons. A list committed here would publish exactly what
-# it exists to keep out. And a hand-kept list is only as current as the last
-# person to remember it: the GitHub repository id did not exist when the first
-# scan for this project was written, so the scan passed over it.
+# The values are derived from the environment, and cached for a day, rather
+# than listed in this file, for two reasons. A list committed here would publish
+# exactly what it exists to keep out. And a hand-kept list is only as current as
+# the last person to remember it: the GitHub repository id did not exist when the
+# first scan for this project was written, so the scan passed over it.
 #
 # Deriving needs the network, which a push needs anyway, so this fails closed
 # rather than degrading.
@@ -63,30 +63,44 @@ derive() {
   # here means the wrong account or a torn-down deployment, and in either case
   # the values to keep out are unknown rather than absent.
   outputs=$(aws_cli cloudformation describe-stacks --stack-name "$STACK" --region "$REGION" \
-    --query "Stacks[0].Outputs[*].OutputValue" --output text 2>/dev/null)
+    --query "Stacks[0].Outputs[*].[OutputKey,OutputValue]" --output text 2>/dev/null)
   present "$outputs" || { echo "pre-push: no outputs for $STACK in $REGION under these credentials." >&2; return 1; }
-  printf '%s\n' "$outputs" | tr '\t' '\n'
+  values=$(printf '%s\n' "$outputs" | cut -f2)
+  printf '%s\n' "$values"
+  # A URL is also written without its scheme, and its first label is the API id,
+  # which on its own names the API.
+  hosts=$(printf '%s\n' "$values" | sed -nE 's#^https?://([^/]+).*#\1#p')
+  printf '%s\n' "$hosts"
+  printf '%s\n' "$hosts" | sed 's#\..*##'
 
   # The address alerts are delivered to, which is not in any file by design.
   # An empty list is allowed: with no subscription there is no address to find.
-  topic=$(aws_cli cloudformation describe-stacks --stack-name "$STACK" --region "$REGION" \
-    --query "Stacks[0].Outputs[?OutputKey=='AlertsTopicArn'].OutputValue" --output text 2>/dev/null)
+  topic=$(printf '%s\n' "$outputs" | awk -F '\t' '$1 == "AlertsTopicArn" { print $2 }')
   present "$topic" || { echo "pre-push: $STACK has no AlertsTopicArn output." >&2; return 1; }
   endpoints=$(aws_cli sns list-subscriptions-by-topic --topic-arn "$topic" --region "$REGION" \
     --query "Subscriptions[*].Endpoint" --output text 2>/dev/null) ||
     { echo "pre-push: could not list the alert topic's subscriptions." >&2; return 1; }
   printf '%s\n' "$endpoints" | tr '\t' '\n'
 
-  # The ids GitHub puts in an OIDC subject. Numbers, so no pattern finds them.
-  # Any URL naming github.com counts, an SSH host alias such as github.com-work
-  # included, and one that names it but yields no owner/repo is refused.
-  case "$TARGET_URL" in
+  # The deployment's own repository, whose ids are in the deploy role's trust
+  # policy, and the one being pushed to when that is another.
+  github_ids "$(git config --get remote.origin.url 2>/dev/null)" || return 1
+  if [ "$TARGET_URL" != "$(git config --get remote.origin.url 2>/dev/null)" ]; then
+    github_ids "$TARGET_URL" || return 1
+  fi
+}
+
+# The ids GitHub puts in an OIDC subject. Numbers, so no pattern finds them.
+# Any URL naming github.com counts, an SSH host alias such as github.com-work
+# included, and one that names it but yields no owner/repo is refused.
+github_ids() {
+  case "$1" in
     *github.com*) ;;
     *) return 0 ;; # Not on GitHub: no ids to read from it.
   esac
-  remote=$(printf '%s\n' "$TARGET_URL" | sed -E 's#^.*github\.com[^:/]*[:/]##; s#\.git$##; s#/$##')
+  remote=$(printf '%s\n' "$1" | sed -E 's#^.*github\.com[^:/]*[:/]##; s#\.git$##; s#/$##')
   printf '%s\n' "$remote" | grep -qE '^[^/]+/[^/]+$' ||
-    { echo "pre-push: could not read owner/repo from the GitHub remote URL." >&2; return 1; }
+    { echo "pre-push: could not read owner/repo from a GitHub remote URL." >&2; return 1; }
   command -v gh >/dev/null 2>&1 ||
     { echo "pre-push: gh is needed to read the GitHub repository ids." >&2; return 1; }
   # On an error gh prints the error body to stdout, so the status decides.
@@ -96,7 +110,8 @@ derive() {
 
 if stale; then
   echo "pre-push: deriving this deployment's identifiers ..." >&2
-  if ! derived=$(derive); then
+  # Nothing in it may read stdin, which carries the refs being pushed.
+  if ! derived=$(derive </dev/null); then
     echo "pre-push: could not derive the identifiers to scan for." >&2
     echo "A push needs the network, so this is not a reason to skip the scan." >&2
     echo "Fix the credentials, or push deliberately with: git push --no-verify" >&2
@@ -130,16 +145,28 @@ fi
 # derived set, which is rewritten wholesale on each refresh, and the hand-kept
 # one, which must survive that.
 PATTERNS=$(mktemp) || exit 1
-trap 'rm -f "$PATTERNS"' EXIT HUP INT TERM
-cat "$CACHE" "$EXTRA" 2>/dev/null | grep -v '^[[:space:]]*#' | sed '/^$/d' | sort -u >"$PATTERNS"
+trap 'rm -f "$PATTERNS"' EXIT
+trap 'exit 1' HUP INT TERM
+# Trimmed, because a line of spaces would match nearly every line and an entry
+# with a trailing space would miss one at the end of a line.
+cat "$CACHE" "$EXTRA" 2>/dev/null | grep -v '^[[:space:]]*#' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; /^$/d' |
+  sort -u >"$PATTERNS"
+# The account is always derived, so an empty set means the scan would pass
+# anything rather than that there is nothing to find.
+[ -s "$PATTERNS" ] || {
+  echo "pre-push: no identifiers to scan for, so nothing could be refused." >&2
+  exit 1
+}
 
 # stdin: <local ref> <local sha> <remote ref> <remote sha>, one line per ref.
 ZERO=0000000000000000000000000000000000000000
 status=0
 pushed=""
-while read -r _local_ref local_sha _remote_ref remote_sha; do
+while read -r _local_ref local_sha remote_ref remote_sha; do
   [ "$local_sha" = "$ZERO" ] && continue
-  pushed="$pushed $local_sha"
+  # Branches only. A tag deploys nothing, and an annotated one arrives as the
+  # tag object's sha, which is never HEAD.
+  case "$remote_ref" in refs/heads/*) pushed="$pushed $local_sha" ;; esac
   # A remote tip this clone has not fetched - after an edit in the web UI, say -
   # cannot bound a range, so the whole history is scanned as for a new branch.
   if [ "$remote_sha" = "$ZERO" ] || ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
@@ -152,12 +179,23 @@ while read -r _local_ref local_sha _remote_ref remote_sha; do
   # noreply address carries the owner id and is meant to be in every commit.
   # --cc, because without it a merge shows no diff, and a conflict resolution
   # can introduce what neither parent carries.
-  if ! log=$(git log -p --cc --format='%n%B' "$range"); then
+  # --text, or a file git takes for binary shows as "Binary files differ".
+  if ! log=$(git log -p --cc --text --no-color --format='%n%B' "$range"); then
     echo "pre-push: could not read the commits in $range, so they were not scanned." >&2
     status=1
     continue
   fi
-  found=$(printf '%s\n' "$log" | grep -nFf "$PATTERNS") || continue
+  # Case-insensitive, because hosts are and mail providers treat addresses as if
+  # they were. Exit 1 is no match. Anything above it is grep failing, which is
+  # not a pass.
+  found=$(printf '%s\n' "$log" | grep -inFf "$PATTERNS")
+  rc=$?
+  [ "$rc" -eq 1 ] && continue
+  if [ "$rc" -gt 1 ]; then
+    echo "pre-push: the scan of $range failed, so it proves nothing." >&2
+    status=1
+    continue
+  fi
 
   echo "pre-push: a real identifier appears in what you are about to push." >&2
   echo "" >&2

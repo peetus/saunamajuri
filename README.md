@@ -245,9 +245,9 @@ every commit, via a hook installed by `npm ci`. The tests run before every push.
 
 The same wiring installs a `pre-push` hook that refuses to push a commit whose
 content or message contains a real identifier of a live deployment - the account
-id, the API URL, a resource name, the address alerts are sent to, or the numeric
-GitHub ids in an OIDC subject. It derives those values from the environment on
-each run rather than reading a list, because a list in the repository would
+id, the API URL, host or id, a resource name, the address alerts are sent to, or
+the numeric GitHub ids in an OIDC subject, in any letter case. It derives those
+values from the environment, refreshed daily, rather than reading a list, because a list in the repository would
 publish what it exists to withhold, and a list kept by hand is only current up
 to the last person who remembered it. It scans the whole range being pushed, not
 the working tree, since deleting a value from a file leaves it in the history.
