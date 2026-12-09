@@ -8,6 +8,10 @@ cdk.out/
 dist/
 build/
 
+# mutation testing
+.stryker-tmp/
+reports/
+
 # env & secrets
 .env
 .env.*

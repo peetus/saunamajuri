@@ -37,6 +37,7 @@ describe("overlaps", () => {
 
   it("is true when the spans share only a boundary start", () => {
     expect(overlaps(span(0, 2), span(2, 4))).toBe(true);
+    expect(overlaps(span(2, 4), span(0, 2))).toBe(true);
   });
 
   it("is false when only the runs, not the starts, overlap", () => {
