@@ -31,15 +31,15 @@ if (githubSubjectPrefix === undefined || githubSubjectPrefix === "") {
   );
 }
 
-// Pinned to the account and region of the current CLI profile rather than left
-// environment-agnostic. An agnostic stack cannot do context lookups, and a
-// misconfigured CLI region would otherwise deploy a second copy somewhere else
-// without complaining.
+// Environment-specific rather than agnostic, since an agnostic stack cannot do
+// context lookups. The region is written here, so a CLI profile set to another
+// one cannot deploy a second copy there. The account comes from the profile,
+// because writing it here would publish it.
 new SaunamajuriStack(app, "SaunamajuriStack", {
   alertEmail,
   githubSubjectPrefix,
   env: {
     account: process.env.CDK_DEFAULT_ACCOUNT,
-    region: process.env.CDK_DEFAULT_REGION,
+    region: "eu-north-1",
   },
 });
