@@ -214,8 +214,8 @@ aws cloudformation describe-stacks --stack-name SaunamajuriStack \
 
 ## Continuous deployment
 
-`.github/workflows/deploy.yml` runs `npm run check` and then `cdk deploy` on
-every push to `main`. It holds no AWS credentials. GitHub mints a short-lived
+`.github/workflows/deploy.yml` runs `npm run check` and a CLI synth on every pull
+request and every push to `main`, and `cdk deploy` on the push only. It holds no AWS credentials. GitHub mints a short-lived
 OIDC token, AWS validates it against the deploy role's trust policy, and returns
 credentials that expire within the hour. A leaked access key stored as a repo
 secret would stay valid until somebody noticed.

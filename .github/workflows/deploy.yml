@@ -25,7 +25,8 @@ jobs:
   # running eslint, tsc and vitest executes a large amount of third-party code,
   # and any step in a job that may mint an OIDC token can assume the deploy role
   # directly - ordering the AWS step last would not contain it. Splitting the
-  # jobs keeps that surface away from the token entirely.
+  # jobs keeps lint and test code away from the token. The deploy job still
+  # installs and runs the CDK app, so that much third-party code is beside it.
   check:
     runs-on: ubuntu-latest
     permissions:
@@ -78,7 +79,8 @@ jobs:
       #
       # Fails closed: a deploy that cannot read the outputs cannot mask them, and
       # would print them. There is always a previous deploy to read, since this
-      # role is created by the stack it deploys.
+      # role is created by the stack it deploys. An output added in this push has
+      # no previous value, so it prints unmasked on its first deploy.
       - name: Mask stack outputs
         run: |
           values=$(aws cloudformation describe-stacks --stack-name SaunamajuriStack \

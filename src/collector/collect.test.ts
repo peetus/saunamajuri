@@ -236,8 +236,7 @@ describe("createCollector", () => {
     expect(sent).toEqual([]);
   });
 
-  // Alerting on prices that were not durably stored would leave the next run
-  // unable to tell whether it had already sent the email.
+  // An alert should never name prices the API cannot then return.
   it("does not alert when the prices could not be stored", async () => {
     const { collect, sent } = harness({ failOn: "store" });
 
