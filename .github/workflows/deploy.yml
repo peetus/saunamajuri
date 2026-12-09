@@ -3,6 +3,8 @@ name: deploy
 on:
   push:
     branches: [main]
+  # The check alone. The deploy job below runs only for a push to main.
+  pull_request:
 
 # Two pushes in quick succession would otherwise run cdk deploy against the same
 # stack at once: the second fails on UPDATE_IN_PROGRESS, and whichever finishes
@@ -41,6 +43,7 @@ jobs:
 
   deploy:
     needs: check
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       id-token: write

@@ -18,6 +18,11 @@ reads every diff and commits it themselves.
 - **Run the tests before handing over a code change.** The pre-commit hook
   checks types, lint and formatting only. Run `npm run mutate` as well when
   `src/rules/` or `src/time.ts` changed, and read any new survivor.
+- **Small changes go straight to `main`, longer work through a pull request.**
+  A dependency bump, a doc edit, a small refactor or bug fix lands on `main`
+  directly. A feature, a larger refactor or anything done in several steps goes
+  on a branch, so CI checks the whole before `main` sees any of it. The
+  `git-workflow` skill carries the mechanics.
 - **Unpushed history may be rewritten. Pushed history is final.** Fold a
   correction into the unpushed commit that introduced it rather than adding a
   follow-up, as the `git-workflow` skill describes. `main` refuses force pushes,

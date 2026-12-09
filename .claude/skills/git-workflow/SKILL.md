@@ -1,6 +1,6 @@
 ---
 name: git-workflow
-description: Use when splitting staged work into several commits, folding a correction into an earlier commit, rewriting a commit message, rebasing or autosquashing, or deleting a merged branch. The mechanics and the traps for work that rewrites history.
+description: Use when starting work that needs a branch and a pull request, splitting staged work into several commits, folding a correction into an earlier commit, rewriting a commit message, rebasing or autosquashing, or deleting a merged branch. The mechanics and the traps for work that rewrites history.
 ---
 
 # Git workflow mechanics
@@ -12,6 +12,31 @@ integration branch_ and _not yet reviewed_, not "unpushed". Force-push with `--f
 
 **`main` is not such a branch.** Branch protection refuses force pushes to it, so a commit on
 `origin/main` is final, and a rewrite has to stop short of it.
+
+## Working on a branch
+
+`CLAUDE.md` says which work gets a branch. Once it does:
+
+```bash
+git fetch
+git switch -c <kebab-case-name> --no-track origin/main
+```
+
+- **Cut from `origin/main`, not from local `main`**, which may hold unpushed commits that belong to
+  neither the branch nor its PR.
+- **The branch stays rewritable until the PR is reviewed**, as above. Fixups fold in with
+  `git rebase --autosquash origin/main`, and the maintainer pushes the result with
+  `--force-with-lease`.
+- **The `check` job runs on the PR, and a PR merges only once it is green.** Nothing enforces that.
+  A required check would refuse direct pushes to `main` as well, and small changes still go there.
+- **Merge with a merge commit by default.** Squash or rebase-merge stay available for when they fit
+  better. With a merge commit, the branch's commits stay grouped under it, and `main`'s first-parent
+  line is one tested state per PR, since CI checks the merge result. `git log --first-parent` reads
+  as one line per change and `git bisect --first-parent` steps over the branch's own commits. CI
+  does not test those commits one by one, so run the verification loop under "Splitting staged
+  work" over every commit before handing the branch over.
+- **The deploy happens at the merge.** The push to `main` that the merge makes is what triggers it.
+- Draft the body with the `pr-description` skill. After the merge, see "Deleting a merged branch".
 
 **Establish what is already published before rewriting anything.** A log listing says nothing about
 where the remote sits, so a count done by eye is not evidence. Rebase onto the remote-tracking ref
