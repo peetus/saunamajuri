@@ -2,6 +2,7 @@ import { type PriceSlot, type Rule, type Span } from "./types.js";
 
 const SLOT_MINUTES = 15;
 const SLOT_MS = SLOT_MINUTES * 60_000;
+const DRIFT_ALLOWANCE = 1e-9;
 
 /** A slot with its start parsed once, so neighbours compare as numbers. */
 interface TimedSlot extends PriceSlot {
@@ -60,19 +61,19 @@ function qualifyingStarts(candidates: TimedSlot[], needed: number, ceiling: numb
       continue;
     }
 
-    // Rounded because the sliding sum drifts: flat 0.1 prices average
-    // 0.10000000000000002 after one slide, which is over a 0.1 ceiling. The feed
-    // quotes thousandths of a cent, so a real difference across even a day-long
-    // run is around 1e-5, while the drift is around 1e-14.
-    const averagePrice = Math.round((sum / needed) * 1e6) / 1e6;
+    const averagePrice = sum / needed;
     // Finite rather than merely a number: NaN compares false against every
     // ceiling, so an unvalidated NaN would pass this test rather than fail it.
-    if (!Number.isFinite(averagePrice) || averagePrice > ceiling) {
+    // The allowance is for the sliding sum, which drifts: flat 0.1 prices average
+    // 0.10000000000000002 after one slide, over a 0.1 ceiling. A billionth of a
+    // cent is far above the drift and far below anything a bill could show.
+    if (!Number.isFinite(averagePrice) || averagePrice > ceiling + DRIFT_ALLOWANCE) {
       continue;
     }
 
     const first = candidates[i - needed + 1];
-    starts.push({ at: first.at, startDate: first.startDate, averagePrice });
+    // Rounded for the email, so a flat run reads as one price, not 0.10-0.10.
+    starts.push({ at: first.at, startDate: first.startDate, averagePrice: Math.round(averagePrice * 1e6) / 1e6 });
   }
 
   return starts;

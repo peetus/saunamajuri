@@ -95,6 +95,13 @@ describe("findQualifyingSpans", () => {
     expect(spans.map((s) => s.firstStart)).toEqual([at(1)]);
   });
 
+  it("excludes a run over a ceiling given to more decimals than are reported", () => {
+    // Over by 1.67e-8. Rounded to six decimals, both read as 5.
+    expect(findQualifyingSpans(slots(5.0000004167, 5.0000004167), rule({ maxAveragePrice: 5.0000004 }), NOW)).toEqual(
+      [],
+    );
+  });
+
   it("excludes a run a hair over the ceiling", () => {
     expect(findQualifyingSpans(slots(5, 5.01), rule(), NOW)).toEqual([]);
   });
