@@ -165,12 +165,27 @@ function madeUnder({ durationMinutes, maxAveragePrice, minLeadTimeMinutes }: Rul
   return { durationMinutes, maxAveragePrice, minLeadTimeMinutes };
 }
 
+function isMadeUnder(value: unknown): value is MadeUnder {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const { durationMinutes, maxAveragePrice, minLeadTimeMinutes } = value as Record<string, unknown>;
+  return (
+    typeof durationMinutes === "number" && typeof maxAveragePrice === "number" && typeof minLeadTimeMinutes === "number"
+  );
+}
+
 /** True when a marker made under `made` found every start `rule` can, so it still covers them. */
-function stillCovers(made: MadeUnder | undefined, rule: Rule): boolean {
+function stillCovers(made: unknown, rule: Rule): boolean {
   // Markers from before settings were recorded. Counting them avoids sending
   // every live alert again on deploy, and they expire within the week.
   if (made === undefined) {
     return true;
+  }
+  // Settings that cannot be read say nothing about what the marker covers.
+  // Trusting them could hold back an alert, which costs more than a repeat.
+  if (!isMadeUnder(made)) {
+    return false;
   }
   return (
     made.durationMinutes === rule.durationMinutes &&
@@ -192,7 +207,7 @@ export function createDynamoNotificationLog({ client, tableName, delay = sleep }
       });
 
       return items
-        .filter((item) => stillCovers(item.madeUnder as MadeUnder | undefined, rule))
+        .filter((item) => stillCovers(item.madeUnder, rule))
         .map((item) => ({ firstStart: item.sk as string, lastStart: item.lastStart as string }));
     },
 

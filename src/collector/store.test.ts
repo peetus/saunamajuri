@@ -210,6 +210,17 @@ describe("createDynamoNotificationLog", () => {
     ).resolves.toEqual([SPAN]);
   });
 
+  it.each([
+    ["null", null],
+    ["a string", "120"],
+    ["missing a field", { durationMinutes: 120, maxAveragePrice: 3 }],
+    ["holding a number as a string", { durationMinutes: 120, maxAveragePrice: "9", minLeadTimeMinutes: 60 }],
+  ])("ignores a marker whose recorded settings are %s", async (_case, madeUnder) => {
+    const { client } = fakeClient([{ Items: [{ ...marker(SAUNA, SPAN), madeUnder }] }]);
+
+    await expect(createDynamoNotificationLog({ client, tableName: TABLE }).notifiedSpans(SAUNA)).resolves.toEqual([]);
+  });
+
   it("follows the cursor across pages of markers", async () => {
     const later: StartRange = { firstStart: "2026-09-22T02:00:00.000Z", lastStart: "2026-09-22T03:00:00.000Z" };
     const { client, calls } = fakeClient([
