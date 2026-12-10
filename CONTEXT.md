@@ -88,7 +88,9 @@ not report it again. Compared by **overlap of starts**, not by first start: the
 lead-time cutoff advances every run, so the same stretch of cheap power is found
 starting one slot later each hour. Two spans that offer a start in common are
 the same alert. Spans whose runs overlap but whose starts do not are separate
-alerts, since none of the later starts has been reported.
+alerts, since none of the later starts has been reported. Once an edit lets a
+rule find starts it could not before, with another duration, a higher ceiling or
+a shorter lead time, its earlier markers no longer count.
 
 ## Collector
 

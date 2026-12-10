@@ -2,6 +2,7 @@ import type { APIGatewayProxyEventV2 } from "aws-lambda";
 import { describe, expect, it } from "vitest";
 import { createRouter, type Router } from "./routes.js";
 import { RULE_LIMIT, RuleLimitError, type RuleStore } from "../collector/rule-store.js";
+import { type PriceReader } from "../collector/store.js";
 import { type PriceSlot, type Rule } from "../rules/types.js";
 
 // 12:00Z on 22 September is 15:00 in Helsinki, so "today" is 2026-09-22 either
@@ -17,23 +18,31 @@ interface Recorded {
   daysQueried: string[];
 }
 
-function router(overrides: Partial<RuleStore> = {}, now: Date = NOW): { route: Router; recorded: Recorded } {
+function router(
+  overrides: Partial<RuleStore & PriceReader> = {},
+  now: Date = NOW,
+): { route: Router; recorded: Recorded } {
   const recorded: Recorded = { putRules: [], daysQueried: [] };
 
   const rules: RuleStore = {
-    getRules: () => Promise.resolve([SAUNA]),
-    putRule: (rule) => {
-      recorded.putRules.push(rule);
-      return Promise.resolve();
-    },
-    getPricesForDay: (day) => {
-      recorded.daysQueried.push(day);
-      return Promise.resolve(SLOTS);
-    },
-    ...overrides,
+    getRules: overrides.getRules ?? (() => Promise.resolve([SAUNA])),
+    putRule:
+      overrides.putRule ??
+      ((rule) => {
+        recorded.putRules.push(rule);
+        return Promise.resolve();
+      }),
+  };
+  const prices: PriceReader = {
+    getPricesForDay:
+      overrides.getPricesForDay ??
+      ((day) => {
+        recorded.daysQueried.push(day);
+        return Promise.resolve(SLOTS);
+      }),
   };
 
-  return { route: createRouter({ rules, now: () => now }), recorded };
+  return { route: createRouter({ rules, prices, now: () => now }), recorded };
 }
 
 function request(method: string, path: string, options: { body?: string; day?: string } = {}): APIGatewayProxyEventV2 {
@@ -78,6 +87,29 @@ describe("GET /prices", () => {
     await route(request("GET", "/prices", { day: "2026-01-15" }));
 
     expect(recorded.daysQueried).toEqual(["2026-01-15"]);
+  });
+
+  it.each([
+    ["an impossible month", "2026-13-01"],
+    ["a day past the month's end", "2026-04-31"],
+    ["the 29th of February outside a leap year", "2026-02-29"],
+    ["a path", "../x"],
+    ["a single-digit month", "2026-1-15"],
+    ["two days, as repeated parameters arrive", "2026-01-15,2026-01-16"],
+    ["a value too long for a partition key", "2026-01-15".repeat(300)],
+  ])("rejects a day that is %s without reading the store", async (_case, day) => {
+    const { route, recorded } = router();
+    const response = await route(request("GET", "/prices", { day }));
+
+    expect(response.statusCode).toBe(400);
+    expect(recorded.daysQueried).toEqual([]);
+  });
+
+  it("reads the 29th of February in a leap year", async () => {
+    const { route, recorded } = router();
+    await route(request("GET", "/prices", { day: "2028-02-29" }));
+
+    expect(recorded.daysQueried).toEqual(["2028-02-29"]);
   });
 
   it("returns an empty list rather than an error for a day with no data", async () => {
@@ -152,20 +184,22 @@ describe("PUT /rules", () => {
     expect(recorded.putRules).toEqual([]);
   });
 
-  it("rejects a non-finite price ceiling", async () => {
-    const { route, recorded } = router();
-    const response = await route(
-      request("PUT", "/rules", {
-        body: '{"id":"x","durationMinutes":60,' + '"maxAveragePrice":null,"minLeadTimeMinutes":0}',
-      }),
-    );
+  // JSON has no NaN or Infinity literal, but 1e999 overflows to Infinity on
+  // parsing, so a body can still carry one.
+  it.each(["durationMinutes", "maxAveragePrice", "minLeadTimeMinutes"])("rejects an infinite %s", async (field) => {
+    for (const infinity of ["1e999", "-1e999"]) {
+      const { route, recorded } = router();
+      const body = JSON.stringify({ ...SAUNA, [field]: 0 }).replace(`"${field}":0`, `"${field}":${infinity}`);
+      const response = await route(request("PUT", "/rules", { body }));
 
-    expect(response.statusCode).toBe(400);
-    expect(recorded.putRules).toEqual([]);
+      expect(response.statusCode).toBe(400);
+      expect(bodyOf(response)).toEqual({ error: expect.stringMatching(new RegExp(`^${field} `)) });
+      expect(recorded.putRules).toEqual([]);
+    }
   });
 
-  // A send that throws mid-loop leaves every later rule unprocessed, and
-  // repeats on the next run.
+  // Each is a character a sentence or a URL needs, and the id reaches the alert
+  // email verbatim.
   it.each([
     ["a newline", "sauna\nboom"],
     ["a carriage return", "sauna\rboom"],
@@ -225,21 +259,67 @@ describe("PUT /rules", () => {
     );
   });
 
-  it("rejects a non-positive duration", async () => {
+  it.each([
+    ["durationMinutes", 0],
+    ["durationMinutes", -15],
+    ["durationMinutes", 1.5],
+    ["durationMinutes", 24 * 60 + 1],
+    ["minLeadTimeMinutes", -1],
+    ["minLeadTimeMinutes", 0.5],
+    ["minLeadTimeMinutes", 36 * 60 - SAUNA.durationMinutes + 1],
+  ])("rejects %s of %d and names the field", async (field, value) => {
     const { route, recorded } = router();
-    const response = await route(request("PUT", "/rules", { body: JSON.stringify({ ...SAUNA, durationMinutes: 0 }) }));
+    const response = await route(request("PUT", "/rules", { body: JSON.stringify({ ...SAUNA, [field]: value }) }));
 
     expect(response.statusCode).toBe(400);
+    expect(bodyOf(response)).toEqual({ error: expect.stringMatching(new RegExp(`^${field} `)) });
     expect(recorded.putRules).toEqual([]);
+  });
+
+  it.each([
+    ["durationMinutes", 1],
+    ["durationMinutes", 24 * 60],
+    ["minLeadTimeMinutes", 0],
+    ["minLeadTimeMinutes", 36 * 60 - SAUNA.durationMinutes],
+  ])("accepts %s at its bound of %d", async (field, value) => {
+    const { route, recorded } = router();
+    const response = await route(request("PUT", "/rules", { body: JSON.stringify({ ...SAUNA, [field]: value }) }));
+
+    expect(response.statusCode).toBe(200);
+    expect(recorded.putRules).toHaveLength(1);
+  });
+
+  it.each([
+    [24 * 60, 12 * 60, 200],
+    [24 * 60, 12 * 60 + 1, 400],
+    [15, 36 * 60 - 15, 200],
+    [15, 36 * 60 - 14, 400],
+  ])("bounds a run of %d minutes with a lead of %d together, answering %d", async (duration, lead, status) => {
+    const { route } = router();
+    const body = JSON.stringify({ ...SAUNA, durationMinutes: duration, minLeadTimeMinutes: lead });
+    const response = await route(request("PUT", "/rules", { body }));
+
+    expect(response.statusCode).toBe(status);
+  });
+
+  it("accepts a negative price ceiling, since prices go below zero", async () => {
+    const { route, recorded } = router();
+    const response = await route(
+      request("PUT", "/rules", { body: JSON.stringify({ ...SAUNA, maxAveragePrice: -0.5 }) }),
+    );
+
+    expect(response.statusCode).toBe(200);
+    expect(recorded.putRules[0]?.maxAveragePrice).toBe(-0.5);
   });
 });
 
 describe("routing", () => {
-  it("404s an unknown path", async () => {
+  it("404s an unknown path without echoing it back", async () => {
     const { route } = router();
-    const response = await route(request("GET", "/nope"));
+    const response = await route(request("GET", "/<script>"));
 
     expect(response.statusCode).toBe(404);
+    expect(response.body).not.toContain("script");
   });
 
   // The route key is method plus path, so the right path with the wrong verb is

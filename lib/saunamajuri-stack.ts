@@ -28,6 +28,13 @@ export class SaunamajuriStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props: SaunamajuriStackProps) {
     super(scope, id, props);
 
+    // Checked here rather than trusted, because the prefix is typed by hand for a
+    // deploy from a laptop. One carrying names but not the numeric ids still
+    // deploys, and accepts a token from whoever next registers those names.
+    if (!/^repo:[^:@*/]+@\d+\/[^:@*/]+@\d+$/.test(props.githubSubjectPrefix)) {
+      throw new Error("githubSubjectPrefix must be repo:<owner>@<owner id>/<repo>@<repo id>");
+    }
+
     // pk/sk are generic because one table holds several item types: price
     // slots, user rules and sent-notification markers.
     const table = new dynamodb.TableV2(this, "Table", {
@@ -41,10 +48,12 @@ export class SaunamajuriStack extends cdk.Stack {
     // Declared explicitly rather than left to Lambda so retention is set from
     // the start and cdk destroy takes the logs with it. Lambda's own log group
     // would default to never expiring and outlive the function.
-    const collectorLogs = new logs.LogGroup(this, "CollectorLogs", {
-      retention: logs.RetentionDays.ONE_WEEK,
-      removalPolicy: cdk.RemovalPolicy.DESTROY,
-    });
+    const weekOfLogs = (logGroupId: string): logs.LogGroup =>
+      new logs.LogGroup(this, logGroupId, {
+        retention: logs.RetentionDays.ONE_WEEK,
+        removalPolicy: cdk.RemovalPolicy.DESTROY,
+      });
+    const collectorLogs = weekOfLogs("CollectorLogs");
 
     // SNS rather than SES: no domain verification, no sandbox exit.
     const alerts = new sns.Topic(this, "Alerts", { displayName: "Saunamajuri alerts" });
@@ -52,10 +61,13 @@ export class SaunamajuriStack extends cdk.Stack {
 
     const collector = new NodejsFunction(this, "Collector", {
       entry: "src/collector/handler.ts",
-      handler: "handler",
       runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.seconds(30),
-      // Two Finnish days of slots are held at once, which has measured 119 MB.
+      // The schedule invokes asynchronously, and Lambda would retry a failed run
+      // twice within minutes. A run that fails after publishing would then send
+      // the same email again each time. The next hourly run is the retry.
+      retryAttempts: 0,
+      // Two Finnish days of slots are held at once, which has peaked at 146 MB.
       // Lambda bills GB-seconds and scales CPU with memory, so headroom here is
       // close to cost-neutral.
       memorySize: 256,
@@ -63,10 +75,10 @@ export class SaunamajuriStack extends cdk.Stack {
       environment: { TABLE_NAME: table.tableName, TOPIC_ARN: alerts.topicArn },
     });
 
-    // BatchWriteItem for the price slots, Query and PutItem for the markers.
+    // BatchWriteItem for price slots and markers alike, Query to read markers.
     collector.addToRolePolicy(
       new iam.PolicyStatement({
-        actions: ["dynamodb:BatchWriteItem", "dynamodb:PutItem", "dynamodb:Query"],
+        actions: ["dynamodb:BatchWriteItem", "dynamodb:Query"],
         resources: [table.tableArn],
       }),
     );
@@ -81,14 +93,10 @@ export class SaunamajuriStack extends cdk.Stack {
       targets: [new targets.LambdaFunction(collector)],
     });
 
-    const apiLogs = new logs.LogGroup(this, "ApiLogs", {
-      retention: logs.RetentionDays.ONE_WEEK,
-      removalPolicy: cdk.RemovalPolicy.DESTROY,
-    });
+    const apiLogs = weekOfLogs("ApiLogs");
 
     const api = new NodejsFunction(this, "Api", {
       entry: "src/api/handler.ts",
-      handler: "handler",
       runtime: lambda.Runtime.NODEJS_24_X,
       timeout: cdk.Duration.seconds(10),
       logGroup: apiLogs,
@@ -132,17 +140,18 @@ export class SaunamajuriStack extends cdk.Stack {
       authorizer: new authorizers.HttpIamAuthorizer(),
     });
 
-    // Caps request rate, which bounds spend and the volume of abuse. It does not
-    // bound concurrency: 10 requests a second against a 10 second timeout leaves
-    // far more in flight than the account's 10 executions, and reserved
-    // concurrency cannot be set here at all. Starving the collector is made less
-    // likely rather than prevented. Reached through the CfnStage because HttpApi
+    // Caps request rate, which bounds spend and the volume of abuse. One user
+    // needs no more than a request a second, and the burst covers a script that
+    // makes a few calls back to back. It does not bound concurrency: requests that
+    // each ran to the 10 second timeout could still hold all of the account's 10
+    // executions, and reserved concurrency cannot be set here at all. Starving
+    // the collector is made less likely rather than prevented. Reached through the CfnStage because HttpApi
     // exposes no throttle property.
     if (httpApi.defaultStage === undefined) {
       throw new Error("the HTTP API has no default stage to throttle");
     }
     const stage = httpApi.defaultStage.node.defaultChild as apigw.CfnStage;
-    stage.defaultRouteSettings = { throttlingRateLimit: 10, throttlingBurstLimit: 20 };
+    stage.defaultRouteSettings = { throttlingRateLimit: 1, throttlingBurstLimit: 5 };
 
     // GitHub Actions presents a short-lived OIDC token instead of an access key,
     // so no long-lived AWS credential exists to leak from the repository.

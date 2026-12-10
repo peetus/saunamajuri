@@ -25,7 +25,8 @@ jobs:
   # running eslint, tsc and vitest executes a large amount of third-party code,
   # and any step in a job that may mint an OIDC token can assume the deploy role
   # directly - ordering the AWS step last would not contain it. Splitting the
-  # jobs keeps that surface away from the token entirely.
+  # jobs keeps lint and test code away from the token. The deploy job still
+  # installs and runs the CDK app, so that much third-party code is beside it.
   check:
     runs-on: ubuntu-latest
     permissions:
@@ -40,6 +41,13 @@ jobs:
       # What the local hooks split between commit and push. CI repeats it because
       # the hooks are local and --no-verify skips them.
       - run: npm run check
+      # The tests synthesise through the library alone. This runs the CLI as well,
+      # so a CLI too old to read the library's assembly fails here, not in deploy.
+      # Placeholders, since this job holds no secrets and the stack looks nothing up.
+      - run: npx cdk synth --quiet
+        env:
+          ALERT_EMAIL: you@example.com
+          GITHUB_SUB_PREFIX: repo:owner@1/repo@2
 
   deploy:
     needs: check
@@ -71,7 +79,8 @@ jobs:
       #
       # Fails closed: a deploy that cannot read the outputs cannot mask them, and
       # would print them. There is always a previous deploy to read, since this
-      # role is created by the stack it deploys.
+      # role is created by the stack it deploys. An output added in this push has
+      # no previous value, so it prints unmasked on its first deploy.
       - name: Mask stack outputs
         run: |
           values=$(aws cloudformation describe-stacks --stack-name SaunamajuriStack \

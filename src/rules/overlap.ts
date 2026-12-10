@@ -1,4 +1,4 @@
-import { type Span } from "./types.js";
+import { type StartRange } from "./types.js";
 
 /**
  * True when two spans offer a start time in common, so the second would repeat
@@ -9,6 +9,6 @@ import { type Span } from "./types.js";
  * dearer starts lie between them, and none of those later starts has been
  * reported.
  */
-export function overlaps(a: Span, b: Span): boolean {
+export function overlaps(a: StartRange, b: StartRange): boolean {
   return a.firstStart <= b.lastStart && b.firstStart <= a.lastStart;
 }

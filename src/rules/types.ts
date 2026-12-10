@@ -37,10 +37,11 @@ export interface Span {
   firstStart: IsoDateString;
   /** Latest slot it may start at and still be covered. */
   lastStart: IsoDateString;
-  /** When a run beginning at `lastStart` finishes. */
-  endDate: IsoDateString;
   /** Average across the cheapest qualifying start. */
   cheapestPrice: number;
   /** Average across the dearest qualifying start. */
   dearestPrice: number;
 }
+
+/** The starts a span offers, which is all an alert needs remembering by. */
+export type StartRange = Pick<Span, "firstStart" | "lastStart">;

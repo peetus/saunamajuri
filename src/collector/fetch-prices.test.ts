@@ -57,6 +57,39 @@ describe("parsePrices", () => {
     );
   });
 
+  it("rewrites every start into one notation", () => {
+    const raw = {
+      prices: [
+        { price: 1, startDate: "2026-09-21T21:45:00Z" },
+        { price: 2, startDate: "2026-09-21T22:00:00+00:00" },
+        { price: 3, startDate: "2026-09-22T01:15:00+03:00" },
+      ],
+    };
+
+    expect(parsePrices(raw).map((slot) => slot.startDate)).toEqual([
+      "2026-09-21T21:45:00.000Z",
+      "2026-09-21T22:00:00.000Z",
+      "2026-09-21T22:15:00.000Z",
+    ]);
+  });
+
+  it("collapses one instant written in two notations to one slot", () => {
+    const raw = {
+      prices: [
+        { price: 1, startDate: "2026-09-21T21:45:00.000Z" },
+        { price: 2, startDate: "2026-09-22T00:45:00+03:00" },
+      ],
+    };
+
+    expect(parsePrices(raw)).toEqual([{ startDate: "2026-09-21T21:45:00.000Z", price: 2 }]);
+  });
+
+  it("rejects a startDate with no zone", () => {
+    expect(() => parsePrices({ prices: [{ price: 1, startDate: "2026-09-21T21:45:00" }] })).toThrow(
+      "malformed price entry",
+    );
+  });
+
   it("accepts a zero price", () => {
     expect(parsePrices({ prices: [{ startDate: "2026-09-21T00:00:00.000Z", price: 0 }] })[0].price).toBe(0);
   });

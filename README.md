@@ -160,10 +160,21 @@ Temporary credentials, from SSO or an assumed role, also need
 from API Gateway and never reaches the Lambda.
 
 A dishwasher draws far less than a sauna, so it tolerates a looser ceiling; set
-the ceiling per appliance rather than globally. Ids are lowercase letters,
-digits, `-` and `_`, up to 32 characters.
+the ceiling per appliance rather than globally.
 
-**Read prices.** Defaults to the current Finnish day.
+- `id`: lowercase letters, digits, `-` and `_`, starting with a letter or digit,
+  up to 32 characters. Writing an existing id replaces that rule.
+- `durationMinutes`: whole minutes from 1 to 1440, rounded up to 15-minute slots.
+- `maxAveragePrice`: c/kWh, any finite number. Prices can go below zero.
+- `minLeadTimeMinutes`: whole minutes from 0, with the lead time and the
+  duration together at most 2160. The feed reaches at most about a day and a
+  half ahead, so a run that would end later could never be found.
+
+An invalid rule gets a 400 naming the first field at fault. Past ten rules a new
+id gets a 409.
+
+**Read prices.** Defaults to the current Finnish day. `day` is `YYYY-MM-DD`,
+anything else gets a 400, and a day with no prices stored gives an empty list.
 
 ```bash
 curl -s "$API/prices"
@@ -204,8 +215,8 @@ aws cloudformation describe-stacks --stack-name SaunamajuriStack \
 
 ## Continuous deployment
 
-`.github/workflows/deploy.yml` runs `npm run check` and then `cdk deploy` on
-every push to `main`. It holds no AWS credentials. GitHub mints a short-lived
+`.github/workflows/deploy.yml` runs `npm run check` and a CLI synth on every pull
+request and every push to `main`, and `cdk deploy` on the push only. It holds no AWS credentials. GitHub mints a short-lived
 OIDC token, AWS validates it against the deploy role's trust policy, and returns
 credentials that expire within the hour. A leaked access key stored as a repo
 secret would stay valid until somebody noticed.
@@ -245,9 +256,9 @@ every commit, via a hook installed by `npm ci`. The tests run before every push.
 
 The same wiring installs a `pre-push` hook that refuses to push a commit whose
 content or message contains a real identifier of a live deployment - the account
-id, the API URL, a resource name, the address alerts are sent to, or the numeric
-GitHub ids in an OIDC subject. It derives those values from the environment on
-each run rather than reading a list, because a list in the repository would
+id, the API URL, host or id, a resource name, the address alerts are sent to, or
+the numeric GitHub ids in an OIDC subject, in any letter case. It derives those
+values from the environment, refreshed daily, rather than reading a list, because a list in the repository would
 publish what it exists to withhold, and a list kept by hand is only current up
 to the last person who remembered it. It scans the whole range being pushed, not
 the working tree, since deleting a value from a file leaves it in the history.

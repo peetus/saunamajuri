@@ -21,7 +21,12 @@ export function helsinkiDate(instant: Date): string {
   return dateInHelsinki.format(instant);
 }
 
-/** `instant` as a weekday and time a Finnish reader expects, e.g. `ma 23.00`. */
-export function helsinkiDateTime(instant: Date): string {
+/**
+ * `instant` as a weekday and time a Finnish reader expects, e.g. `ma 23.00`.
+ *
+ * Without an offset, so on the night the clocks go back the hour from 03:00
+ * happens twice and reads the same both times.
+ */
+export function helsinkiWeekdayTime(instant: Date): string {
   return timeInHelsinki.format(instant);
 }

@@ -2,6 +2,9 @@ import { type PriceSlot } from "../rules/types.js";
 
 const PRICES_URL = "https://api.porssisahko.net/v2/latest-prices.json";
 
+/** Ends in `Z` or an offset. Without one, `Date` reads the time as the machine's local time. */
+const ZONED = /(Z|[+-]\d{2}:?\d{2})$/;
+
 /** The subset of `fetch` this module needs. Injected so tests never touch the network. */
 export type Fetcher = (url: string) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
 
@@ -12,7 +15,9 @@ export type Fetcher = (url: string) => Promise<{ ok: boolean; status: number; js
  * anti-corruption layer: if the upstream shape changes, only this function does.
  *
  * Slots come back unordered and occasionally repeated, so they are sorted and
- * deduplicated here once; downstream may assume unique and chronological.
+ * deduplicated here once. Every start is also rewritten by `toISOString`,
+ * because stored keys, markers and the rule engine compare starts as strings,
+ * which orders instants correctly only within one notation.
  */
 export function parsePrices(raw: unknown): PriceSlot[] {
   if (typeof raw !== "object" || raw === null || !("prices" in raw)) {
@@ -32,10 +37,10 @@ export function parsePrices(raw: unknown): PriceSlot[] {
       }
       // typeof NaN is "number", so it survives the check above - and then fails
       // every comparison, slipping under a rule's price ceiling as a cheap window.
-      if (!Number.isFinite(price) || Number.isNaN(new Date(startDate).getTime())) {
+      if (!Number.isFinite(price) || !ZONED.test(startDate) || Number.isNaN(Date.parse(startDate))) {
         throw new Error("unexpected API response: malformed price entry");
       }
-      return { startDate, price };
+      return { startDate: new Date(startDate).toISOString(), price };
     })
     .sort((a, b) => a.startDate.localeCompare(b.startDate));
 

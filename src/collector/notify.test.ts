@@ -10,7 +10,6 @@ const RULE: Rule = { id: "sauna", durationMinutes: 120, maxAveragePrice: 3, minL
 const SPAN: Span = {
   firstStart: "2026-09-21T20:00:00.000Z",
   lastStart: "2026-09-21T20:00:00.000Z",
-  endDate: "2026-09-21T22:00:00.000Z",
   cheapestPrice: 1.234,
   dearestPrice: 1.234,
 };
@@ -61,7 +60,6 @@ describe("createSnsNotifier", () => {
             {
               firstStart: "2026-01-15T20:00:00.000Z",
               lastStart: "2026-01-15T20:00:00.000Z",
-              endDate: "2026-01-15T22:00:00.000Z",
             },
           ),
         ])
@@ -98,7 +96,6 @@ describe("createSnsNotifier", () => {
               {
                 firstStart: "2026-09-21T13:00:00.000Z",
                 lastStart: "2026-09-21T20:00:00.000Z",
-                endDate: "2026-09-21T22:00:00.000Z",
                 cheapestPrice: 1.2,
                 dearestPrice: 2.8,
               },

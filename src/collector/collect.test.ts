@@ -3,7 +3,7 @@ import { createCollector, type CollectorResult } from "./collect.js";
 import { type Alert, type Notifier } from "./notify.js";
 import { type RuleStore } from "./rule-store.js";
 import { type NotificationLog, type PriceStore } from "./store.js";
-import { type PriceSlot, type Rule, type Span } from "../rules/types.js";
+import { type PriceSlot, type Rule, type Span, type StartRange } from "../rules/types.js";
 
 const NOW = new Date("2026-09-21T00:00:00.000Z");
 
@@ -18,12 +18,11 @@ function slots(price: number): PriceSlot[] {
   ];
 }
 
-/** The collector only reads rules, so the other two throw if they are reached. */
+/** The collector only reads rules, so a write throws if it is reached. */
 function ruleStore(rules: Rule[]): RuleStore {
   return {
     getRules: () => Promise.resolve(rules),
     putRule: () => Promise.reject(new Error("the collector must not write rules")),
-    getPricesForDay: () => Promise.reject(new Error("the collector must not read prices back")),
   };
 }
 
@@ -64,23 +63,17 @@ function harness(options: Options = {}): Harness {
     },
   };
 
-  const wholeDay: Span = {
-    firstStart: "2026-09-21T00:00:00.000Z",
-    lastStart: "2026-09-21T23:45:00.000Z",
-    endDate: "2026-09-22T00:15:00.000Z",
-    cheapestPrice: 1,
-    dearestPrice: 1,
-  };
+  const wholeDay: StartRange = { firstStart: "2026-09-21T00:00:00.000Z", lastStart: "2026-09-21T23:45:00.000Z" };
 
   const notifications: NotificationLog = {
-    notifiedSpans: (ruleId) =>
-      fail("lookup") ?? Promise.resolve((options.notified ?? []).includes(ruleId) ? [wholeDay] : []),
-    markNotified: (ruleId, span) => {
+    notifiedSpans: (rule) =>
+      fail("lookup") ?? Promise.resolve((options.notified ?? []).includes(rule.id) ? [wholeDay] : []),
+    markNotified: (alerts) => {
       const failed = fail("mark");
       if (failed !== null) {
         return failed;
       }
-      marked.push(`${ruleId}@${span.firstStart}`);
+      marked.push(...alerts.map(({ rule, span }) => `${rule.id}@${span.firstStart}`));
       return Promise.resolve();
     },
   };
@@ -128,7 +121,6 @@ describe("createCollector", () => {
           span: {
             firstStart: "2026-09-21T01:00:00.000Z",
             lastStart: "2026-09-21T01:00:00.000Z",
-            endDate: "2026-09-21T01:30:00.000Z",
             cheapestPrice: 1,
             dearestPrice: 1,
           },
@@ -208,10 +200,16 @@ describe("createCollector", () => {
     expect(logged.some((line) => line.includes("no rules configured"))).toBe(true);
   });
 
-  it("handles an empty feed without alerting", async () => {
-    const { collect } = harness({ prices: [] });
+  it.each([
+    ["empty", []],
+    ["ending before now", [{ startDate: "2026-09-20T23:45:00.000Z", price: 1 }]],
+    ["ending exactly at now", [{ startDate: NOW.toISOString(), price: 1 }]],
+  ])("fails a run whose feed is %s, storing and sending nothing", async (_case, prices) => {
+    const { collect, stored, sent } = harness({ prices });
 
-    expect(await collect()).toEqual({ stored: 0, alerted: [] });
+    await expect(collect()).rejects.toThrow("no slot after now");
+    expect(stored).toEqual([]);
+    expect(sent).toEqual([]);
   });
 
   it("does not mark a span as notified when the send fails", async () => {
@@ -238,8 +236,7 @@ describe("createCollector", () => {
     expect(sent).toEqual([]);
   });
 
-  // Alerting on prices that were not durably stored would leave the next run
-  // unable to tell whether it had already sent the email.
+  // An alert should never name prices the API cannot then return.
   it("does not alert when the prices could not be stored", async () => {
     const { collect, sent } = harness({ failOn: "store" });
 
@@ -266,13 +263,7 @@ describe("createCollector", () => {
   // The lead-time cutoff advances every run, so the same trough is reported one
   // slot later each hour. Comparing starts for equality would re-alert on it.
   it("suppresses a span that merely slid forward inside a known trough", async () => {
-    const sentAlready: Span = {
-      firstStart: "2026-09-21T00:45:00.000Z",
-      lastStart: "2026-09-21T01:00:00.000Z",
-      endDate: "2026-09-21T01:30:00.000Z",
-      cheapestPrice: 1,
-      dearestPrice: 1,
-    };
+    const sentAlready: StartRange = { firstStart: "2026-09-21T00:45:00.000Z", lastStart: "2026-09-21T01:00:00.000Z" };
 
     const collect = createCollector({
       fetchPrices: () => Promise.resolve(slots(1)),
@@ -290,13 +281,9 @@ describe("createCollector", () => {
   });
 
   it("alerts on a span whose runs reach into one already sent but share none of its starts", async () => {
-    const sentAlready: Span = {
-      firstStart: "2026-09-21T00:30:00.000Z",
-      lastStart: "2026-09-21T00:45:00.000Z",
-      endDate: "2026-09-21T01:15:00.000Z",
-      cheapestPrice: 1,
-      dearestPrice: 1,
-    };
+    // Thirty-minute runs from these starts end as late as 01:15, past the new
+    // span's first start at 01:00, but no start is shared.
+    const sentAlready: StartRange = { firstStart: "2026-09-21T00:30:00.000Z", lastStart: "2026-09-21T00:45:00.000Z" };
     const sent: Alert[][] = [];
 
     const collect = createCollector({

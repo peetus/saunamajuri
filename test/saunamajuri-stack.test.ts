@@ -1,5 +1,5 @@
 import * as cdk from "aws-cdk-lib";
-import { Template } from "aws-cdk-lib/assertions";
+import { Match, Template } from "aws-cdk-lib/assertions";
 import { beforeAll, expect, it } from "vitest";
 import { SaunamajuriStack } from "../lib/saunamajuri-stack.js";
 
@@ -48,11 +48,20 @@ it("lets only this repository's main branch assume the deploy role", () => {
 });
 
 // The numeric ids are what make a renamed or deleted repository unclaimable, so
-// a prefix that carries only names is a downgrade that still deploys fine.
-it("binds the deploy role to the immutable repository ids", () => {
-  const sub = String(deployRoleTrust().Condition?.StringEquals?.["token.actions.githubusercontent.com:sub"] ?? "");
-
-  expect(sub).toMatch(/^repo:[^@:/]+@\d+\/[^@:/]+@\d+:ref:refs\/heads\/\S+$/);
+// a prefix that carries only names is a downgrade that would still deploy.
+it.each([
+  ["names without ids", "repo:example-owner/saunamajuri"],
+  ["a wildcard", "repo:example-owner@1234/*@5678"],
+  ["a ref already appended", "repo:example-owner@1234/saunamajuri@5678:ref:refs/heads/main"],
+])("refuses a subject prefix with %s", (_case, githubSubjectPrefix) => {
+  expect(
+    () =>
+      new SaunamajuriStack(new cdk.App(), "Refused", {
+        alertEmail: "alerts@example.com",
+        githubSubjectPrefix,
+        env: { account: "123456789012", region: "eu-north-1" },
+      }),
+  ).toThrow("githubSubjectPrefix");
 });
 
 // A token minted for a different audience is a token minted for somebody else.
@@ -112,8 +121,20 @@ it("gives the deploy role nothing but the bootstrap roles and this stack's outpu
   );
 });
 
-it("keeps log retention at 7 days", () => {
-  synth().hasResourceProperties("AWS::Logs::LogGroup", { RetentionInDays: 7 });
+// Every group, since one matching group is all hasResourceProperties needs. A
+// function without a declared group gets Lambda's own, which never expires.
+it("keeps every log group to 7 days and gives both functions one", () => {
+  const groups = Object.values(synth().findResources("AWS::Logs::LogGroup"));
+  expect(groups).toHaveLength(2);
+  for (const group of groups) {
+    expect(group.Properties?.RetentionInDays).toBe(7);
+  }
+
+  const functions = synth().findResources("AWS::Lambda::Function");
+  for (const name of ["Collector", "Api"]) {
+    const [fn] = Object.entries(functions).filter(([logicalId]) => logicalId.startsWith(name));
+    expect(fn[1].Properties?.LoggingConfig?.LogGroup).toBeDefined();
+  }
 });
 
 // Inverted on purpose. This account's total Lambda concurrency is 10 and AWS
@@ -136,9 +157,17 @@ it("gives the collector headroom above its measured usage", () => {
   expect(collector?.Properties?.MemorySize).toBeGreaterThanOrEqual(256);
 });
 
+it("leaves retrying a failed collection to the next scheduled run", () => {
+  synth().resourceCountIs("AWS::Lambda::EventInvokeConfig", 1);
+  synth().hasResourceProperties("AWS::Lambda::EventInvokeConfig", {
+    FunctionName: { Ref: Match.stringLikeRegexp("^Collector") },
+    MaximumRetryAttempts: 0,
+  });
+});
+
 it("throttles the API stage", () => {
   synth().hasResourceProperties("AWS::ApiGatewayV2::Stage", {
-    DefaultRouteSettings: { ThrottlingBurstLimit: 20, ThrottlingRateLimit: 10 },
+    DefaultRouteSettings: { ThrottlingBurstLimit: 5, ThrottlingRateLimit: 1 },
   });
 });
 
@@ -204,11 +233,7 @@ function actionsFor(role: string, prefix: string): string[] {
 // assertion would pass while one role held the other's permissions, which is
 // the failure least privilege exists to prevent.
 it("grants the collector only the DynamoDB actions it uses", () => {
-  expect(actionsFor("Collector", "dynamodb:")).toEqual([
-    "dynamodb:BatchWriteItem",
-    "dynamodb:PutItem",
-    "dynamodb:Query",
-  ]);
+  expect(actionsFor("Collector", "dynamodb:")).toEqual(["dynamodb:BatchWriteItem", "dynamodb:Query"]);
 });
 
 // The API never writes price slots, so BatchWriteItem must not appear here.

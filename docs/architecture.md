@@ -28,7 +28,7 @@ EventBridge  ─▶  Collector Lambda
                     ├─▶ Query NOTIF#<rule>, skip spans that overlap (rules/overlap.ts)
                     │
                     ├─▶ Publish once, covering every rule        (notify.ts)
-                    └─▶ PutItem NOTIF#<rule> per rule reported
+                    └─▶ BatchWriteItem NOTIF#<rule>, one per span reported
 ```
 
 The order matters in two places. Prices are stored **before** any alert is sent, so an alert can
@@ -39,28 +39,29 @@ failed send is retried next hour rather than suppressed.
 
 ```
 Client ─▶ API Gateway HTTP API ─▶ API Lambda ─▶ Query / PutItem
-          {proxy+}, GET and PUT    routes.ts
+          GET /{proxy+}, open      routes.ts
+          PUT /rules, IAM-signed
 ```
 
-Routing is in code rather than per-route in the gateway. The handler is therefore a pure function of
-an event and a `RuleStore`, testable with no AWS in the loop, at the cost of per-route IAM and
-per-route metrics.
+Routing is in code, apart from the one gateway route that lets IAM sign writes (ADR 0004). The
+handler is therefore a pure function of an event, a `RuleStore` and a `PriceReader`, testable with
+no AWS in the loop, at the cost of per-route metrics.
 
 ## Failure modes
 
 The service's worst outcome is not an error. It is continuing to look healthy while not alerting, so
 each row below names the symptom an operator would actually see.
 
-| What fails                          | Symptom                                                  | What recovers it                                                                                       |
-| ----------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| Upstream feed down or malformed     | Run throws, nothing stored, no email                     | The next hourly run. 24 attempts a day is why the schedule is hourly; see ADR 0002                     |
-| `BatchWriteItem` partially rejected | None — a 200 with `UnprocessedItems`                     | Exponential backoff inside the run, then the next run                                                  |
-| Send fails mid-run                  | Run throws, no markers written                           | The next run re-sends the whole batch; one publish covers every rule, so nothing is stranded half-sent |
-| Marker write fails after a send     | None                                                     | The next run re-sends. A duplicate email is preferred to a missing one                                 |
-| No rules configured                 | Would be indistinguishable from a quiet night            | An explicit log line, `no rules configured`                                                            |
-| Collector exceeds its memory        | Abrupt `Runtime exited`, no application log              | Nothing automatic. 256 MB against a measured 142 MB is the margin                                      |
-| A rule's ceiling set too low        | Silence that looks like expensive electricity            | Nothing. Writes need IAM, so only the operator can cause this; see ADR 0004                            |
-| IAM action missing from a role      | 500 to the caller, `AccessDeniedException` in CloudWatch | Nothing automatic. The denial is loud in the logs and silent to the client                             |
+| What fails                                              | Symptom                                                  | What recovers it                                                                                                                                       |
+| ------------------------------------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Upstream feed down, malformed or with nothing after now | Run throws, nothing stored, no email                     | The next hourly run. 24 attempts a day is why the schedule is hourly; see ADR 0002                                                                     |
+| `BatchWriteItem` partially rejected                     | None — a 200 with `UnprocessedItems`                     | Exponential backoff inside the run, then the next run                                                                                                  |
+| Send fails mid-run                                      | Run throws, no markers written                           | The next run re-sends the whole batch; one publish covers every rule, so nothing is stranded half-sent                                                 |
+| Marker write fails after a send                         | Run throws after the email has gone out                  | The next run re-sends the spans left unmarked. A duplicate is preferred to a missing email, and Lambda's own retries are off so that it is one an hour |
+| No rules configured                                     | Would be indistinguishable from a quiet night            | An explicit log line, `no rules configured`                                                                                                            |
+| Collector exceeds its memory                            | Abrupt `Runtime exited`, no application log              | Nothing automatic. 256 MB against a measured peak of 146 MB is the margin                                                                              |
+| A rule's ceiling set too low                            | Silence that looks like expensive electricity            | Nothing. Writes need IAM, so only the operator can cause this; see ADR 0004                                                                            |
+| IAM action missing from a role                          | 500 to the caller, `AccessDeniedException` in CloudWatch | Nothing automatic. The denial is loud in the logs and silent to the client                                                                             |
 
 Two of those rows have no automatic recovery, and both are about the service being switched off
 rather than breaking. That asymmetry is the reason the rule count is capped, queries are paginated

@@ -30,8 +30,8 @@ force pushes and deletion.
 
 That is as much as protection can honestly add here, and it is narrower than the word suggests. The
 repository has one maintainer and no other collaborators, so who can push to `main` is answered by
-repository access, not by a rule. A pull request from a fork deploys nothing, because the workflow
-runs on a push to `main` and nowhere else. Requiring a review would need a second maintainer, since
+repository access, not by a rule. A pull request from a fork deploys nothing. The workflow checks
+pull requests, but its deploy job runs on a push to `main` and nowhere else. Requiring a review would need a second maintainer, since
 GitHub does not let an author approve their own pull request. So the condition still does not mean a
 review happened. What protection adds is that a deployed commit cannot later be rewritten out of
 `main`'s history or the branch removed. Worth stating plainly, because a trust policy naming a

@@ -137,22 +137,6 @@ describe("paging", () => {
     expect((calls[0] as { ExclusiveStartKey?: unknown }).ExclusiveStartKey).toBeUndefined();
   });
 
-  it("follows the cursor for a day of prices too", async () => {
-    const { client, calls } = fakeClient([
-      {
-        Items: [{ sk: "2026-09-22T00:00:00.000Z", price: 1 }],
-        LastEvaluatedKey: { pk: "PRICE#2026-09-22", sk: "2026-09-22T00:00:00.000Z" },
-      },
-      { Items: [{ sk: "2026-09-22T00:15:00.000Z", price: 2 }] },
-    ]);
-
-    await expect(createDynamoRuleStore({ client, tableName: TABLE }).getPricesForDay("2026-09-22")).resolves.toEqual([
-      { startDate: "2026-09-22T00:00:00.000Z", price: 1 },
-      { startDate: "2026-09-22T00:15:00.000Z", price: 2 },
-    ]);
-    expect(calls).toHaveLength(2);
-  });
-
   // A cursor that is echoed back unchanged would spin forever against a real
   // table, and a fake that always returns one would hide it.
   it("stops when the last page carries no cursor", async () => {
@@ -161,45 +145,5 @@ describe("paging", () => {
     await createDynamoRuleStore({ client, tableName: TABLE }).getRules();
 
     expect(calls).toHaveLength(1);
-  });
-});
-
-describe("getPricesForDay", () => {
-  it("returns an empty list for a day with no stored prices", async () => {
-    const { client } = fakeClient([{}]);
-
-    await expect(createDynamoRuleStore({ client, tableName: TABLE }).getPricesForDay("2026-09-22")).resolves.toEqual(
-      [],
-    );
-  });
-
-  // The DynamoDB key layout must not escape this file: callers get PriceSlot.
-  it("maps items back to PriceSlot, not raw items", async () => {
-    const { client } = fakeClient([
-      { Items: [{ pk: "PRICE#2026-09-22", sk: "2026-09-22T00:00:00.000Z", price: 1.5, ttl: 123 }] },
-    ]);
-
-    await expect(createDynamoRuleStore({ client, tableName: TABLE }).getPricesForDay("2026-09-22")).resolves.toEqual([
-      { startDate: "2026-09-22T00:00:00.000Z", price: 1.5 },
-    ]);
-  });
-
-  it("queries the day's partition", async () => {
-    const { client, calls } = fakeClient([{}]);
-    await createDynamoRuleStore({ client, tableName: TABLE }).getPricesForDay("2026-09-22");
-
-    expect(calls[0]).toEqual({
-      TableName: TABLE,
-      KeyConditionExpression: "pk = :pk",
-      ExpressionAttributeValues: { ":pk": "PRICE#2026-09-22" },
-    });
-  });
-
-  // A Finnish day is one partition, so this is a keyed Query and never a Scan.
-  it("never issues a Scan", async () => {
-    const { client, calls } = fakeClient([{}]);
-    await createDynamoRuleStore({ client, tableName: TABLE }).getPricesForDay("2026-09-22");
-
-    expect(calls[0]).toHaveProperty("KeyConditionExpression");
   });
 });

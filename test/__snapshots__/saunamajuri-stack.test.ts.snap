@@ -199,6 +199,16 @@ exports[`matches the approved infrastructure snapshot 1`] = `
       },
       "Type": "AWS::Lambda::Function",
     },
+    "CollectorEventInvokeConfigCB5291C1": {
+      "Properties": {
+        "FunctionName": {
+          "Ref": "Collector9EBA7CF5",
+        },
+        "MaximumRetryAttempts": 0,
+        "Qualifier": "$LATEST",
+      },
+      "Type": "AWS::Lambda::EventInvokeConfig",
+    },
     "CollectorLogs893ABD2A": {
       "DeletionPolicy": "Delete",
       "Properties": {
@@ -245,7 +255,6 @@ exports[`matches the approved infrastructure snapshot 1`] = `
             {
               "Action": [
                 "dynamodb:BatchWriteItem",
-                "dynamodb:PutItem",
                 "dynamodb:Query",
               ],
               "Effect": "Allow",
@@ -457,8 +466,8 @@ exports[`matches the approved infrastructure snapshot 1`] = `
         },
         "AutoDeploy": true,
         "DefaultRouteSettings": {
-          "ThrottlingBurstLimit": 20,
-          "ThrottlingRateLimit": 10,
+          "ThrottlingBurstLimit": 5,
+          "ThrottlingRateLimit": 1,
         },
         "StageName": "$default",
       },
