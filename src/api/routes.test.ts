@@ -91,6 +91,8 @@ describe("GET /prices", () => {
 
   it.each([
     ["an impossible month", "2026-13-01"],
+    ["a day past the month's end", "2026-04-31"],
+    ["the 29th of February outside a leap year", "2026-02-29"],
     ["a path", "../x"],
     ["a single-digit month", "2026-1-15"],
     ["two days, as repeated parameters arrive", "2026-01-15,2026-01-16"],
@@ -101,6 +103,13 @@ describe("GET /prices", () => {
 
     expect(response.statusCode).toBe(400);
     expect(recorded.daysQueried).toEqual([]);
+  });
+
+  it("reads the 29th of February in a leap year", async () => {
+    const { route, recorded } = router();
+    await route(request("GET", "/prices", { day: "2028-02-29" }));
+
+    expect(recorded.daysQueried).toEqual(["2028-02-29"]);
   });
 
   it("returns an empty list rather than an error for a day with no data", async () => {

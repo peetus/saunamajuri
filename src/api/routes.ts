@@ -35,6 +35,11 @@ const FEED_REACH_MINUTES = 36 * 60;
 
 const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
+/** True for a calendar day as YYYY-MM-DD. Date rolls 2026-02-30 over into March, which the round trip catches. */
+function isDay(value: string): boolean {
+  return DAY.test(value) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
+}
+
 /** True for a whole number of minutes from `min` to `max`. Rejects NaN, Infinity and non-numbers. */
 function isMinutes(value: unknown, min: number, max: number): value is number {
   return Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
@@ -80,7 +85,7 @@ export function createRouter({ rules, prices, now }: RouterDeps): Router {
     if (key === "GET /prices") {
       // "Today" is the Finnish day, matching the partition the collector writes.
       const requested = event.queryStringParameters?.day;
-      if (requested !== undefined && requested !== "" && !DAY.test(requested)) {
+      if (requested !== undefined && requested !== "" && !isDay(requested)) {
         return json(400, { error: "day must be YYYY-MM-DD" });
       }
       const day = requested === undefined || requested === "" ? helsinkiDate(now()) : requested;
