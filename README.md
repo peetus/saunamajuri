@@ -166,8 +166,9 @@ the ceiling per appliance rather than globally.
   up to 32 characters. Writing an existing id replaces that rule.
 - `durationMinutes`: whole minutes from 1 to 1440, rounded up to 15-minute slots.
 - `maxAveragePrice`: c/kWh, any finite number. Prices can go below zero.
-- `minLeadTimeMinutes`: whole minutes from 0 to 2160. The feed reaches at most
-  about a day and a half ahead, so a later start could never be found.
+- `minLeadTimeMinutes`: whole minutes from 0, with the lead time and the
+  duration together at most 2160. The feed reaches at most about a day and a
+  half ahead, so a run that would end later could never be found.
 
 An invalid rule gets a 400 naming the first field at fault. Past ten rules a new
 id gets a 409.

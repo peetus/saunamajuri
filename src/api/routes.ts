@@ -28,10 +28,10 @@ const RULE_ID = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
 // A rule that can never fire is silent, which reads as expensive electricity
 // rather than as a mistake. The feed reaches at most a day and a half ahead, the
-// next Finnish day once it is published around midday, so a later start is never
-// found. Nothing this serves runs for longer than a day.
+// next Finnish day once it is published around midday, so a run that would end
+// later is never found. Nothing this serves runs for longer than a day.
 const MAX_DURATION_MINUTES = 24 * 60;
-const MAX_LEAD_MINUTES = 36 * 60;
+const FEED_REACH_MINUTES = 36 * 60;
 
 const DAY = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 
@@ -65,8 +65,9 @@ function parseRule(body: string): Rule | string {
   if (typeof maxAveragePrice !== "number" || !Number.isFinite(maxAveragePrice)) {
     return "maxAveragePrice must be a finite number";
   }
-  if (!isMinutes(minLeadTimeMinutes, 0, MAX_LEAD_MINUTES)) {
-    return `minLeadTimeMinutes must be a whole number from 0 to ${String(MAX_LEAD_MINUTES)}`;
+  const maxLead = FEED_REACH_MINUTES - durationMinutes;
+  if (!isMinutes(minLeadTimeMinutes, 0, maxLead)) {
+    return `minLeadTimeMinutes must be a whole number from 0 to ${String(maxLead)}, so the run ends within ${String(FEED_REACH_MINUTES)} minutes`;
   }
 
   return { id, durationMinutes, maxAveragePrice, minLeadTimeMinutes };

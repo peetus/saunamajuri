@@ -257,7 +257,7 @@ describe("PUT /rules", () => {
     ["durationMinutes", 24 * 60 + 1],
     ["minLeadTimeMinutes", -1],
     ["minLeadTimeMinutes", 0.5],
-    ["minLeadTimeMinutes", 36 * 60 + 1],
+    ["minLeadTimeMinutes", 36 * 60 - SAUNA.durationMinutes + 1],
   ])("rejects %s of %d and names the field", async (field, value) => {
     const { route, recorded } = router();
     const response = await route(request("PUT", "/rules", { body: JSON.stringify({ ...SAUNA, [field]: value }) }));
@@ -271,13 +271,26 @@ describe("PUT /rules", () => {
     ["durationMinutes", 1],
     ["durationMinutes", 24 * 60],
     ["minLeadTimeMinutes", 0],
-    ["minLeadTimeMinutes", 36 * 60],
+    ["minLeadTimeMinutes", 36 * 60 - SAUNA.durationMinutes],
   ])("accepts %s at its bound of %d", async (field, value) => {
     const { route, recorded } = router();
     const response = await route(request("PUT", "/rules", { body: JSON.stringify({ ...SAUNA, [field]: value }) }));
 
     expect(response.statusCode).toBe(200);
     expect(recorded.putRules).toHaveLength(1);
+  });
+
+  it.each([
+    [24 * 60, 12 * 60, 200],
+    [24 * 60, 12 * 60 + 1, 400],
+    [15, 36 * 60 - 15, 200],
+    [15, 36 * 60 - 14, 400],
+  ])("bounds a run of %d minutes with a lead of %d together, answering %d", async (duration, lead, status) => {
+    const { route } = router();
+    const body = JSON.stringify({ ...SAUNA, durationMinutes: duration, minLeadTimeMinutes: lead });
+    const response = await route(request("PUT", "/rules", { body }));
+
+    expect(response.statusCode).toBe(status);
   });
 
   it("accepts a negative price ceiling, since prices go below zero", async () => {
